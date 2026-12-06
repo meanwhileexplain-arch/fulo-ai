@@ -14,9 +14,10 @@ services:
     # The app code lives in server/ and the built frontend lives in client/.
     # Root is the repo root; build/start run inside server/.
     rootDir: server
-    # No build step: the backend has no "build" script in package.json,
-    # it runs directly with `node src/index.js`.
-    buildCommand: npm install
+    # Build the backend deps AND the React front-end (client/dist), which
+    # the server serves on the same URL — otherwise the public link would
+    # show only the API, not the app.
+    buildCommand: npm install && npm install --prefix ../client && npm run build --prefix ../client
     startCommand: npm start
     healthCheckPath: /api/health
     envVars:

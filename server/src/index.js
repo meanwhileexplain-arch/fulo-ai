@@ -7,6 +7,7 @@
 // Fulo.AI is free and UNLIMITED: there is deliberately NO daily usage cap
 // anywhere in this codebase (confirmed by the user, 2026-12-06).
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 const rateLimit = require('express-rate-limit');
@@ -66,6 +67,16 @@ app.use('/api/tasks', taskRoutes);
 app.use('/api/plugins', pluginRoutes);
 app.use('/api/explore', exploreRoutes);
 app.use('/api/video', videoRoutes);
+
+// Serve the built React front-end (client/dist) from this same service,
+// so the public link opens the Fulo.AI app, not just the API.
+// The client is built during the Render build step (see render.yaml).
+const clientDist = path.join(__dirname, '..', '..', 'client', 'dist');
+app.use(express.static(clientDist));
+app.get('*', (req, res, next) => {
+  if (req.path.startsWith('/api')) return next();
+  res.sendFile(path.join(clientDist, 'index.html'));
+});
 
 // 404 for unknown API paths
 app.use('/api', (req, res) => {
