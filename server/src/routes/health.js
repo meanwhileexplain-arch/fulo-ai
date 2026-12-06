@@ -19,6 +19,7 @@ router.get('/', async (req, res) => {
   res.json({
     status: dbOk ? 'ok' : 'degraded',
     service: 'fulo-ai-server',
+    build: 'vite-deps-live',
     time: new Date().toISOString(),
     database: dbOk ? 'connected' : 'unavailable',
     ...(dbError ? { databaseError: dbError } : {}),
