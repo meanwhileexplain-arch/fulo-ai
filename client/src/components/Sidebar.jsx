@@ -74,7 +74,7 @@ export default function Sidebar({ open, view, onNavigate, onCloseSidebar, chats,
           </div>
         </>
       )}
-      {user && <div className="login-panel"><b style={{ fontSize: 14 }}>{user.name || user.email}</b><p>{user.email}</p></div>}
+      {user && <button className="login-panel" style={{ textAlign: 'left', width: '100%', cursor: 'pointer' }} title="Account settings" onClick={() => onNavigate('settings')}><b style={{ fontSize: 14 }}>{user.name || user.email}</b><p>{user.email}</p></button>}
     </aside>
   )
 }

@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import Composer from '../components/Composer.jsx'
+import GeneratingCanvas from '../components/GeneratingCanvas.jsx'
 import { api } from '../api.js'
 
 // Style tiles use one consistent line-art image icon, like ChatGPT's
@@ -29,6 +30,17 @@ const MORE_STYLES = [
   { id: 'pixel', label: 'Pixel art', prompt: 'Retro pixel art, 16-bit style, crisp pixels' },
   { id: 'origami', label: 'Origami', prompt: 'An origami paper sculpture, folded paper art' },
   { id: 'clay', label: 'Claymation', prompt: 'A claymation figure, handmade clay, soft studio light' },
+  { id: 'ghibli', label: 'Ghibli', prompt: 'A Studio Ghibli style scene, hand-painted anime, lush green landscapes, soft clouds, warm nostalgic light' },
+  { id: '3d-render', label: '3D Render', prompt: 'A polished 3D render, Pixar-style, smooth materials, soft studio lighting, high detail' },
+  { id: 'pop-art', label: 'Pop Art', prompt: 'A bold pop art image, bright flat colours, halftone dots, comic-book style, high contrast' },
+  { id: 'cinematic', label: 'Cinematic', prompt: 'A cinematic film still, dramatic lighting, shallow depth of field, anamorphic widescreen feel, moody colour grade' },
+  { id: 'papercut', label: 'Papercut', prompt: 'A layered papercut art piece, cut paper shapes, soft shadows between layers, craft style' },
+  { id: 'polaroid', label: 'Polaroid', prompt: 'A vintage Polaroid photo, instant film look, soft faded colours, white frame border, nostalgic snapshot' },
+  { id: 'golden-hour', label: 'Golden Hour', prompt: 'A golden hour photo, warm sunset light, long soft shadows, glowing sky, dreamy atmosphere' },
+  { id: 'product-shot', label: 'Product Shot', prompt: 'A premium product photograph, clean studio background, soft shadows, sharp detail, advertising quality' },
+  { id: 'comic-cover', label: 'Comic Cover', prompt: 'A comic book cover illustration, bold ink lines, dynamic pose, dramatic colours, vintage comic style' },
+  { id: 'blueprint', label: 'Blueprint', prompt: 'A technical blueprint drawing, white lines on deep blue, precise measurements, engineering style' },
+  { id: 'neon', label: 'Neon', prompt: 'A glowing neon sign style image, bright neon tubes, dark background, vibrant electric colours' },
 ]
 
 export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
@@ -36,20 +48,38 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
   const [showMore, setShowMore] = useState(false)
   const [refImage, setRefImage] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [draftLabel, setDraftLabel] = useState('Making the first draft')
   const [result, setResult] = useState(null)
   const fileRef = useRef(null)
+  const draftsRef = useRef(0)
 
   const generate = async (text) => {
     const p = (text || prompt).trim(); if (!p) return
     if (!onRequireAuth()) return
+    // "Making the first draft" for a fresh image, "Making the next draft"
+    // when this is a re-try or an edit of a reference photo — like ChatGPT.
+    const isNext = draftsRef.current > 0 || !!refImage
+    setDraftLabel(isNext ? 'Making the next draft' : 'Making the first draft')
+    draftsRef.current += 1
+    const startedAt = Date.now()
     setBusy(true); setResult(null)
+    let data = null
+    let err = null
     try {
-      const data = await api.generateImage(p, null, refImage)
-      setResult(data); onSendImage && onSendImage(p, data)
+      data = await api.generateImage(p, null, refImage)
+      onSendImage && onSendImage(p, data)
     } catch (e) {
       // Show the real error — never a fake image and never a placeholder claim.
-      setResult({ error: e.message || 'Image generation failed. Please try again.' })
-    } finally { setBusy(false) }
+      err = e
+    }
+    // The making state stays up for at least ~8 seconds even when the
+    // model finishes sooner, so the wait feels real — and the snake game
+    // below it is actually playable for that long.
+    const elapsed = Date.now() - startedAt
+    if (elapsed < 8000) await new Promise((r) => setTimeout(r, 8000 - elapsed))
+    if (err) setResult({ error: err.message || 'Image generation failed. Please try again.' })
+    else setResult(data)
+    setBusy(false)
   }
   const pickStyle = (s) => { if (!onRequireAuth()) return; setPrompt(s.prompt); toast(`Style added: ${s.label}. Edit the prompt below, then send.`) }
   const onFile = (e) => {
@@ -83,9 +113,9 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
         <button className="btn" onClick={() => { if (!onRequireAuth()) return; fileRef.current.click() }}>Upload a photo</button>
         {refImage && <div><img src={refImage} alt="Reference" style={{ maxWidth: 220, borderRadius: 12, marginTop: 12 }} /><p style={{ color: 'var(--muted)', fontSize: 13 }}>Reference photo attached — same face will be kept.</p></div>}
       </div>
-      {result?.imageUrl && <img src={result.imageUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12 }} />}
+      {result?.image?.dataUrl && <img src={result.image.dataUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12 }} />}
       {result?.error && <p className="note">{result.error}</p>}
-      {busy && <p className="searching">Creating your image…</p>}
+      {busy && <GeneratingCanvas label={draftLabel} paused={false} />}
       <Composer draftKey="fulo_draft_images" placeholder="Describe a new image" onSend={generate} onRequireAuth={onRequireAuth} onPick={(id) => { if (id === 'video') toast('Fulo.AI will write a video plan instead.'); }} />
     </div>
   )

@@ -26,6 +26,10 @@ export default function App() {
   // ChatGPT's mobile sidebar starts closed (you tap the menu button to
   // open it) — on a phone the drawer must not cover the home screen on load.
   const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 860))
+  // On a phone the sidebar is a drawer over the content: tapping any
+  // sidebar item must navigate AND close the drawer, or the page behind
+  // stays covered. Desktop is unaffected (width > 860).
+  const closeDrawerOnMobile = () => { if (typeof window !== 'undefined' && window.innerWidth <= 860) setSidebarOpen(false) }
   const [thinkMode, setThinkMode] = useState(false)
   // Local chat id -> server conversation id. The server is the source of
   // truth for history: without this, every send created a brand-new server
@@ -80,8 +84,8 @@ export default function App() {
     setAuthOpen(true)
     return false
   }
-  const newChat = () => { setActiveChatId(null); setView('chat'); setTempChat(false) }
-  const openAuth = () => setAuthOpen(true)
+  const newChat = () => { setActiveChatId(null); setView('chat'); setTempChat(false); closeDrawerOnMobile() }
+  const openAuth = () => { closeDrawerOnMobile(); setAuthOpen(true) }
 
   const handleAuthDone = ({ user: u, welcome }) => {
     setUser(u); save('fulo_user', u); setAuthOpen(false)
@@ -99,7 +103,7 @@ export default function App() {
     }
     setToast(`Welcome to Fulo.AI, ${u.name || ''}!`.trim())
   }
-  const logout = () => { setToken(''); setUser(null); localStorage.removeItem('fulo_user'); setActiveChatId(null); setView('chat'); api.logout().catch(() => {}) }
+  const logout = () => { setToken(''); setUser(null); localStorage.removeItem('fulo_user'); setActiveChatId(null); setView('chat'); closeDrawerOnMobile(); api.logout().catch(() => {}) }
 
   // Returns the final assistant reply text (so Voice mode can read it
   // aloud). `extra.onToken` receives streamed tokens live, in addition to
@@ -217,9 +221,9 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar open={sidebarOpen} view={view} onCloseSidebar={() => setSidebarOpen(false)} onNavigate={(v) => { if (v === 'search') setView('search'); else if (v === 'help') setView('help'); else if (v === 'plans' && PLANS_ENABLED) setView('plans'); else setView(v) }}
+      <Sidebar open={sidebarOpen} view={view} onCloseSidebar={() => setSidebarOpen(false)} onNavigate={(v) => { closeDrawerOnMobile(); if (v === 'search') setView('search'); else if (v === 'help') setView('help'); else if (v === 'plans' && PLANS_ENABLED) setView('plans'); else setView(v) }}
         chats={chats} activeChatId={activeChatId} showPlans={PLANS_ENABLED}
-        onSelectChat={(id) => { setActiveChatId(id); setView('chat'); setTempChat(false) }}
+        onSelectChat={(id) => { setActiveChatId(id); setView('chat'); setTempChat(false); closeDrawerOnMobile() }}
         onNewChat={newChat} user={user} onLogin={openAuth} />
       {sidebarOpen && <button className="sidebar-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
       <main className="main">
@@ -284,7 +288,7 @@ export default function App() {
           {view === 'help' && <div className="center"><h1 className="page-head">Help</h1><div className="card"><b>Need help?</b><p style={{ color: 'var(--muted)' }}>Ask Fulo.AI in chat, or write to the Fulo.AI team. Fulo.AI was made by ꜱᴀʜɪʟ~ᴋʜᴀɴ — Instagram @is4hiil.</p></div></div>}
           {view === 'search' && <div className="center"><h1 className="page-head">Search chats</h1>
             <input style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 10 }} placeholder="Search your chats…" value={searchQ} onChange={e => setSearchQ(e.target.value)} />
-            {filteredChats.map(c => <button key={c.id} className="chat-item" style={{ marginTop: 8 }} onClick={() => { setActiveChatId(c.id); setView('chat') }}><span>{c.title}</span></button>)}
+            {filteredChats.map(c => <button key={c.id} className="chat-item" style={{ marginTop: 8 }} onClick={() => { setActiveChatId(c.id); setView('chat'); closeDrawerOnMobile() }}><span>{c.title}</span></button>)}
             {filteredChats.length === 0 && <p style={{ color: 'var(--muted)' }}>No chats found.</p>}
           </div>}
           {view === 'voice' && <VoiceMode onExit={() => setView('chat')} onSend={send} onGoImages={() => setView('images')} requireAuth={requireAuth} />}

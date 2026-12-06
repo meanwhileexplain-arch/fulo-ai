@@ -10,8 +10,9 @@ const { generateImage, editImage } = require('../lib/gemini');
 const router = express.Router();
 router.use(requireAuth);
 
-// 8 style tiles. GET returns each preset's prompt text; the client inserts the
-// prompt into the box — tiles do NOT generate directly.
+// 25 style tiles (8 main + 17 more). GET returns each preset's prompt
+// text; the client inserts the prompt into the box — tiles do NOT
+// generate directly.
 const STYLES = [
   { id: 'anime', name: 'Anime reaction GIF', prompt: 'Anime-style reaction image, expressive face, vibrant colours, clean cel shading, dynamic pose, high detail' },
   { id: 'aerial', name: 'Aerial view', prompt: 'Breathtaking aerial drone view from directly above, sweeping landscape, dramatic scale, crisp detail, cinematic light' },
@@ -21,6 +22,23 @@ const STYLES = [
   { id: 'sketch', name: 'Sketch', prompt: 'Hand-drawn pencil sketch, fine graphite lines, cross-hatching, on textured paper, artistic portrait style' },
   { id: 'stickers', name: 'Stickers', prompt: 'Cute die-cut sticker design, thick white border, glossy vinyl sticker look, bold flat colours, fun and shareable' },
   { id: 'photo-booth', name: 'Photo booth', prompt: 'Classic photo booth strip, four candid frames, black and white with soft flash lighting, playful poses, vintage booth charm' },
+  { id: 'watercolour', name: 'Watercolour', prompt: 'Soft watercolour painting, gentle washes of colour, visible paper texture, delicate brushwork' },
+  { id: 'cyberpunk', name: 'Cyberpunk', prompt: 'Cyberpunk scene, neon lights, rain-slicked futuristic city streets, high contrast, cinematic glow' },
+  { id: 'oil-painting', name: 'Oil painting', prompt: 'Classical oil painting, rich texture, visible brushstrokes, dramatic chiaroscuro light, museum quality' },
+  { id: 'pixel-art', name: 'Pixel art', prompt: 'Retro 16-bit pixel art, crisp pixels, limited colour palette, nostalgic video game style' },
+  { id: 'origami', name: 'Origami', prompt: 'Origami paper sculpture, folded paper art, crisp folds, soft studio lighting, craft aesthetic' },
+  { id: 'claymation', name: 'Claymation', prompt: 'Claymation figure, handmade modelling clay, fingerprints in the clay, soft studio light, stop-motion feel' },
+  { id: 'ghibli', name: 'Ghibli', prompt: 'Studio Ghibli style scene, hand-painted anime, lush green landscapes, soft clouds, warm nostalgic light, gentle wonder' },
+  { id: '3d-render', name: '3D Render', prompt: 'Polished 3D render, Pixar-style, smooth materials, soft studio lighting, high detail, clean composition' },
+  { id: 'pop-art', name: 'Pop Art', prompt: 'Bold pop art image, bright flat colours, halftone dots, comic-book style, high contrast, Andy Warhol feel' },
+  { id: 'cinematic', name: 'Cinematic', prompt: 'Cinematic film still, dramatic lighting, shallow depth of field, anamorphic widescreen feel, moody colour grade' },
+  { id: 'papercut', name: 'Papercut', prompt: 'Layered papercut art piece, cut paper shapes, soft shadows between layers, handmade craft style' },
+  { id: 'polaroid', name: 'Polaroid', prompt: 'Vintage Polaroid photo, instant film look, soft faded colours, white frame border, nostalgic snapshot' },
+  { id: 'golden-hour', name: 'Golden Hour', prompt: 'Golden hour photograph, warm sunset light, long soft shadows, glowing sky, dreamy atmosphere' },
+  { id: 'product-shot', name: 'Product Shot', prompt: 'Premium product photograph, clean studio background, soft shadows, sharp detail, advertising quality' },
+  { id: 'comic-cover', name: 'Comic Cover', prompt: 'Comic book cover illustration, bold ink lines, dynamic pose, dramatic colours, vintage comic style' },
+  { id: 'blueprint', name: 'Blueprint', prompt: 'Technical blueprint drawing, white lines on deep blue, precise measurements, engineering style' },
+  { id: 'neon', name: 'Neon', prompt: 'Glowing neon sign style image, bright neon tubes, dark background, vibrant electric colours' },
 ];
 
 // GET /api/images/styles

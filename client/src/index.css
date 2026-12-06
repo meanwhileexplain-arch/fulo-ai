@@ -228,3 +228,26 @@ a { color: var(--blue); }
   .sidebar.closed { margin-left: 0; transform: translateX(-105%); }
   .sidebar-backdrop { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 55; border: none; padding: 0; }
 }
+
+/* Image generation "making" state — ChatGPT's dotted canvas with animated
+   blue dots (one has two eyes, like ChatGPT's). */
+.making-wrap { margin: 12px 0; text-align: left; }
+.making-label { font-size: 20px; color: var(--muted); margin: 4px 0 12px; }
+.making-canvas { position: relative; height: 260px; border-radius: 12px; background-color: #000; background-image: radial-gradient(circle, rgba(255,255,255,.28) 1px, transparent 1.6px); background-size: 22px 22px; overflow: hidden; }
+.making-dot { position: absolute; border-radius: 50%; background: #2f80ed; animation: dot-bob 2.2s ease-in-out infinite; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.making-dot .eye { width: 4px; height: 4px; border-radius: 50%; background: #0b0b0b; display: block; }
+@keyframes dot-bob { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-8px) scale(1.12); } }
+/* Snake game shown while an image generates — playable, with score. */
+.snake-wrap { margin-top: 14px; border: 1px solid var(--border); border-radius: 14px; padding: 14px; }
+.snake-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.snake-head b { font-size: 15px; }
+.snake-score { font-size: 14px; color: var(--muted); }
+.snake-canvas { display: block; margin: 0 auto; border-radius: 10px; max-width: 100%; height: auto; }
+.snake-dpad { display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 6px; justify-content: center; margin-top: 12px; }
+.snake-dpad button { border: 1px solid var(--border); border-radius: 10px; background: var(--bubble); color: var(--text); font-size: 18px; }
+.snake-dpad button:active { background: var(--hover); }
+.snake-over { text-align: center; margin-top: 10px; }
+.making-hint { color: var(--muted); font-size: 13px; text-align: center; margin-top: 10px; }
+/* Logged-in account panel in the sidebar is tappable (opens Settings). */
+button.login-panel { text-align: left; width: 100%; border-radius: 10px; padding: 6px 8px; }
+button.login-panel:hover { background: var(--hover); }
