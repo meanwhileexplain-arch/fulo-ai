@@ -1,0 +1,21 @@
+# Dependencies and build output — never commit these
+node_modules/
+dist/
+build/
+.next/
+out/
+
+# Secrets — NEVER commit a real .env file
+.env
+.env.local
+.env.*.local
+
+# Logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editor / tooling
+.vscode/
+.idea/

@@ -1,0 +1,112 @@
+// Gemini client (Google Generative Language API, REST — no extra SDK needed).
+// Key comes only from GEMINI_API_KEY. If it is missing, every function throws
+// a clear "not configured" error and the route turns it into an honest
+// 503 — the server NEVER invents a fake canned "AI" reply.
+const config = require('../config');
+
+const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+
+function notConfigured() {
+  const err = new Error('Gemini is not configured yet (GEMINI_API_KEY is missing).');
+  err.code = 'GEMINI_NOT_CONFIGURED';
+  err.status = 503;
+  return err;
+}
+
+async function callGemini(model, body) {
+  if (!config.geminiConfigured) throw notConfigured();
+  const url = `${API_BASE}/models/${model}:generateContent?key=${encodeURIComponent(config.gemini.apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data?.error?.message || `Gemini request failed (${res.status}).`);
+    err.status = res.status === 429 ? 429 : 502;
+    err.code = 'GEMINI_ERROR';
+    throw err;
+  }
+  return data;
+}
+
+function extractText(data) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  return parts.filter((p) => typeof p.text === 'string').map((p) => p.text).join('');
+}
+
+function extractInlineImage(data) {
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  for (const p of parts) {
+    if (p.inlineData && p.inlineData.data) {
+      return { mimeType: p.inlineData.mimeType || 'image/png', base64: p.inlineData.data };
+    }
+  }
+  return null;
+}
+
+// Plain chat completion. `history` is [{role:'user'|'model', text}] (optional).
+async function chatCompletion({ prompt, systemInstruction, history = [], model }) {
+  const useModel = model || config.gemini.chatModel;
+  const contents = [
+    ...history.map((h) => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] })),
+    { role: 'user', parts: [{ text: prompt }] },
+  ];
+  const body = { contents };
+  if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
+
+  try {
+    const data = await callGemini(useModel, body);
+    return extractText(data);
+  } catch (err) {
+    // Fallback: if the configured model name is wrong/unavailable, try the
+    // plain flash model once before giving up honestly.
+    if (useModel !== 'gemini-flash-latest' && err.status === 502) {
+      const data = await callGemini('gemini-flash-latest', body);
+      return extractText(data);
+    }
+    throw err;
+  }
+}
+
+// Image generation: returns { mimeType, base64 } or throws an honest error.
+async function generateImage({ prompt }) {
+  const data = await callGemini(config.gemini.imageModel, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+  });
+  const img = extractInlineImage(data);
+  if (!img) {
+    const err = new Error('The image model did not return an image. Please try a different prompt.');
+    err.status = 502;
+    err.code = 'IMAGE_NOT_RETURNED';
+    throw err;
+  }
+  return img;
+}
+
+// Same-face edit: image buffer + mime type + instruction.
+// The prompt is built to keep the SAME person/face/pose/background and change
+// only what was asked. If the model returns no image, we error honestly.
+async function editImage({ imageBuffer, mimeType, instruction }) {
+  const data = await callGemini(config.gemini.imageModel, {
+    contents: [{
+      parts: [
+        { inlineData: { mimeType, data: imageBuffer.toString('base64') } },
+        { text: `Edit this photo: ${instruction}\n\nIMPORTANT: Keep the SAME person — same face, same identity, same pose, same background and same framing. Change ONLY what was asked above. Do not change the person's face or identity in any way.` },
+      ],
+    }],
+    generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+  });
+  const img = extractInlineImage(data);
+  if (!img) {
+    const err = new Error('The image could not be edited as requested. Please try a different photo or instruction.');
+    err.status = 502;
+    err.code = 'IMAGE_EDIT_FAILED';
+    throw err;
+  }
+  return img;
+}
+
+module.exports = { chatCompletion, generateImage, editImage, notConfigured };

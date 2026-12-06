@@ -1,0 +1,55 @@
+# Render Blueprint for Fulo.AI
+# Docs: https://render.com/docs/blueprint-spec
+# This file tells Render how to build and run Fulo.AI. You do NOT put any
+# real secret in this file — every secret below has sync: false, which
+# means you type its value in the Render dashboard after the first deploy.
+
+services:
+  - type: web
+    name: fulo-ai
+    runtime: node
+    plan: free
+    # 512 MB is the memory Render gives a free web service.
+    # (Render free plan: 512 MB RAM, 0.1 CPU.)
+    # The app code lives in server/ and the built frontend lives in client/.
+    # Root is the repo root; build/start run inside server/.
+    rootDir: server
+    # No build step: the backend has no "build" script in package.json,
+    # it runs directly with `node src/index.js`.
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      # --- Database (Neon Postgres, free tier) ---
+      # Copy the connection string from the Neon dashboard. It starts with
+      # postgres:// and ends with ?sslmode=require
+      - key: DATABASE_URL
+        sync: false
+
+      # --- AI (Google Gemini, free tier) ---
+      # Get it free from Google AI Studio: https://aistudio.google.com/apikey
+      - key: GEMINI_API_KEY
+        sync: false
+
+      # --- Email OTP (Gmail OAuth) ---
+      # From Google Cloud Console (see README step E). These four values let
+      # Fulo.AI send OTP emails from your Gmail account.
+      - key: GMAIL_CLIENT_ID
+        sync: false
+      - key: GMAIL_CLIENT_SECRET
+        sync: false
+      - key: GMAIL_REFRESH_TOKEN
+        sync: false
+      - key: GMAIL_FROM_ADDRESS
+        sync: false
+
+      # --- App settings (safe defaults, no secrets) ---
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      # Public URL of this service once deployed, e.g.
+      # https://fulo-ai.onrender.com — set it after the first deploy so
+      # email links and callbacks point at the right place.
+      - key: PUBLIC_URL
+        sync: false
