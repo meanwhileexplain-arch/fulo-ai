@@ -12,7 +12,21 @@ function getPool() {
     if (!config.dbConfigured) {
       throw new Error('DATABASE_URL is not set. See server/README.md for setup.');
     }
-    pool = new Pool({ connectionString: config.databaseUrl });
+    // Neon connection strings carry ?channel_binding=require, which the
+    // node-postgres driver does not understand — strip it so the driver
+    // connects with plain SCRAM auth (SSL stays on via sslmode=require).
+    let connectionString = config.databaseUrl;
+    let ssl;
+    try {
+      const u = new URL(connectionString);
+      u.searchParams.delete('channel_binding');
+      const sslmode = u.searchParams.get('sslmode');
+      if (sslmode && sslmode !== 'disable' && sslmode !== 'prefer') {
+        ssl = { rejectUnauthorized: false };
+      }
+      connectionString = u.toString();
+    } catch (e) { /* keep the original string; the pool will report the error */ }
+    pool = new Pool({ connectionString, ...(ssl ? { ssl } : {}) });
     pool.on('error', (err) => console.error('[db] idle client error:', err.message));
   }
   return pool;
