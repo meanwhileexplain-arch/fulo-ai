@@ -18,18 +18,6 @@ import { load, save, uid, offlineReply, WELCOME_MESSAGE } from './store.js'
 // (sidebar item + Plans view) comes back. Nothing about plans was deleted.
 const PLANS_ENABLED = false
 
-const SUGGESTIONS = [
-  { title: 'Write a caption', sub: 'for my restoration video' },
-  { title: 'Plan my day', sub: 'make a simple schedule' },
-  { title: 'Explain like I\u2019m 5', sub: 'how does a car engine work?' },
-]
-const SURPRISES = [
-  'Tell me a surprising fact about the ocean.',
-  'Write a two-line poem about a rusty old tractor coming back to life.',
-  'Give me one idea to make today better.',
-  'Explain black holes in one paragraph.',
-]
-
 export default function App() {
   const [user, setUser] = useState(() => load('fulo_user', null))
   const [view, setView] = useState('chat') // chat|images|plugins|research|video|projects|tasks|study|canvas|explore|settings|help|search|voice
@@ -39,6 +27,7 @@ export default function App() {
   const [activeChatId, setActiveChatId] = useState(() => load('fulo_active_chat', null))
   const [searching, setSearching] = useState(false)
   const [waking, setWaking] = useState(false)
+  const [sending, setSending] = useState(false)
   const [toast, setToast] = useState('')
   const [tempChat, setTempChat] = useState(false)
   const [tempPersonalized, setTempPersonalized] = useState(true)
@@ -77,6 +66,8 @@ export default function App() {
 
   const send = async (text) => {
     if (!requireAuth()) return
+    if (sending) return
+    setSending(true)
     let chatId = activeChatId
     let chat = activeChat
     if (!chat) {
@@ -88,19 +79,45 @@ export default function App() {
     update(c => ({ ...c, messages: [...c.messages, userMsg] }))
     const looksWeb = /news|today|weather|latest|happened|accident|current|price/i.test(text)
     if (looksWeb) setSearching(true)
+    // The assistant message appears immediately — empty + streaming — so
+    // the user sees a typing indicator at once instead of a blank screen,
+    // and tokens append live as they arrive, like ChatGPT.
+    const asstIdx = messages.length + 1
+    update(c => ({ ...c, messages: [...c.messages, { role: 'assistant', content: '', streaming: true }] }))
+    const appendToken = (t) => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, content: m.content + t } : m) }))
+    const finishAsst = (content, sources) => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { role: 'assistant', content, sources: sources || [] } : m) }))
+    const stopStreaming = () => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, streaming: false } : m) }))
+    let gotToken = false
     try {
-      const data = await api.sendMessage(chatId, text, { temporary: tempChat }, (w) => setWaking(w))
-      setSearching(false); setWaking(false)
-      const reply = { role: 'assistant', content: data.reply || data.message || offlineReply(), sources: data.sources || [] }
-      update(c => ({ ...c, messages: [...c.messages, reply] }))
+      const data = await api.sendMessageStream(chatId, text, { temporary: tempChat }, {
+        onToken: (t) => { gotToken = true; appendToken(t) },
+        onWake: (w) => setWaking(w),
+      })
+      finishAsst(data.reply || '', data.sources)
     } catch (e) {
-      setSearching(false); setWaking(false)
-      // Show the server's honest error when it gave one (e.g. the AI model
-      // is busy); only the generic "couldn't reach the server" when the
-      // request never reached the server at all. Never fake a reply.
-      const serverMsg = e && e.data && typeof e.data.message === 'string' ? e.data.message : ''
-      const reply = { role: 'assistant', content: serverMsg || offlineReply() }
-      update(c => ({ ...c, messages: [...c.messages, reply] }))
+      if (!gotToken && !(e && e.streamed)) {
+        // Stream failed before the first token — fall back to the plain
+        // non-stream route once (protects against a stale/old deploy).
+        try {
+          const data = await api.sendMessage(chatId, text, { temporary: tempChat }, (w) => setWaking(w))
+          finishAsst(data.reply || data.message || offlineReply(), data.sources)
+        } catch (e2) {
+          // Show the server's honest error when it gave one (e.g. the AI
+          // model is busy); only the generic "couldn't reach the server"
+          // when the request never reached the server at all.
+          const serverMsg = e2 && e2.data && typeof e2.data.message === 'string' ? e2.data.message : ''
+          finishAsst(serverMsg || offlineReply(), [])
+        }
+      } else if (e && e.streamed) {
+        // Stream died mid-reply: keep the partial text already shown.
+        stopStreaming()
+        setToast('The reply stopped early — please send your message again to retry.')
+      } else {
+        const serverMsg = e && e.data && typeof e.data.message === 'string' ? e.data.message : ''
+        finishAsst(serverMsg || offlineReply(), [])
+      }
+    } finally {
+      setSearching(false); setWaking(false); setSending(false)
     }
   }
   const onPick = (id, item) => {
@@ -145,7 +162,7 @@ export default function App() {
             {!user ? <>
               <button className="btn" onClick={openAuth}>Log in</button>
             </> : <>
-              <span style={{ fontSize: 14, color: 'var(--muted)' }}>{user.name || user.email}</span>
+              <span className="top-user">{user.name || user.email}</span>
               <button className="btn" onClick={logout}>Log out</button>
             </>}
           </div>
@@ -160,18 +177,17 @@ export default function App() {
             {messages.length === 0 ? (
               <div className="center hero">
                 <h1>Where should we begin?</h1>
-                <Composer draftKey="fulo_draft_new" onSend={send} onRequireAuth={requireAuth} onPick={onPick} autoFocus />
+                <Composer draftKey="fulo_draft_new" onSend={send} onRequireAuth={requireAuth} onPick={onPick} autoFocus disabled={sending} />
                 {waking && <p className="note" style={{ maxWidth: 760, margin: '0 auto', width: 'calc(100% - 40px)', textAlign: 'center' }}>Waking up the server — this can take a few seconds…</p>}
                 <div className="suggestions">
-                  <button className="sugg" onClick={() => { if (!requireAuth()) return; send(SURPRISES[Math.floor(Math.random() * SURPRISES.length)]) }}>✨ Surprise me</button>
-                  {SUGGESTIONS.map(s => <button key={s.title} className="sugg" onClick={() => { if (!requireAuth()) return; send(`${s.title} ${s.sub}`) }}><b>{s.title}</b> <span>{s.sub}</span></button>)}
+                  <button className="sugg" onClick={() => { if (!requireAuth()) return; send('What can you do?') }}>What can you do?</button>
                 </div>
               </div>
             ) : (
               <>
                 <MessageList messages={messages} searching={searching} />
                 {waking && <p className="note" style={{ maxWidth: 760, margin: '0 auto', width: 'calc(100% - 40px)', textAlign: 'center' }}>Waking up the server — this can take a few seconds…</p>}
-                <Composer draftKey={activeChatId ? `fulo_draft_${activeChatId}` : 'fulo_draft_new'} onSend={send} onRequireAuth={requireAuth} onPick={onPick} />
+                <Composer draftKey={activeChatId ? `fulo_draft_${activeChatId}` : 'fulo_draft_new'} onSend={send} onRequireAuth={requireAuth} onPick={onPick} disabled={sending} />
               </>
             )}
           </>}

@@ -4,8 +4,11 @@
 // 503 — the server NEVER invents a fake canned "AI" reply.
 //
 // Reliability: Gemini's generateContent can be slow (it has timed out
-// before), so every call carries a 60s timeout and one retry on timeout or
-// a 5xx response before failing honestly.
+// before), so every call carries a 60s timeout and one retry on timeout,
+// network error or 500/502 before failing honestly. It NEVER retries the
+// same model on 429/503 (overload/capacity) — that just burns seconds on a
+// model that already said it is busy; the chatCompletion chain moves to
+// the next model immediately instead.
 const config = require('../config');
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -35,7 +38,9 @@ async function callGemini(model, body) {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok) return data;
-      const retryable = res.status >= 500;
+      // 429/503 = the model is overloaded: do NOT retry the same model.
+      // 500/502 = a transient server error: one retry is worth it.
+      const retryable = res.status >= 500 && res.status !== 503;
       const err = new Error(data?.error?.message || `Gemini request failed (${res.status}).`);
       err.status = res.status === 429 ? 429 : 502;
       err.code = 'GEMINI_ERROR';
@@ -109,6 +114,142 @@ async function chatCompletion({ prompt, systemInstruction, history = [], model }
   throw lastErr;
 }
 
+// Streaming chat completion — the ChatGPT experience: words appear as they
+// are generated instead of the user staring at a blank screen until the
+// whole reply is done. Calls `onToken(delta)` for every text delta as it
+// arrives and resolves to the full reply text.
+//
+// Model chain: same fallback order as chatCompletion. If a model answers
+// 429/503 (overloaded) BEFORE any token has been produced, the next model
+// is tried immediately. Once tokens are flowing, the stream stays on that
+// model — a partial reply must never be restarted on another model.
+// `signal` (optional) aborts the stream, e.g. when the client disconnects.
+async function streamChatCompletion({ prompt, systemInstruction, history = [], model, onToken, signal }) {
+  const useModel = model || config.gemini.chatModel;
+  const contents = [
+    ...history.map((h) => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] })),
+    { role: 'user', parts: [{ text: prompt }] },
+  ];
+  const body = { contents };
+  if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
+
+  const models = [useModel, ...CHAT_FALLBACK_MODELS.filter((m) => m !== useModel)];
+  let lastErr = null;
+  for (const m of models) {
+    try {
+      const text = await streamGemini(m, body, onToken, signal);
+      if (m !== useModel) console.log(`[gemini] stream answered via fallback model ${m} (primary ${useModel} failed)`);
+      return text;
+    } catch (err) {
+      if (err.code === 'GEMINI_NOT_CONFIGURED') throw err;
+      // A stream that already produced tokens belongs to that model — never
+      // restart it on another model.
+      if (err.streamed) throw err;
+      lastErr = err;
+      console.error(`[gemini] stream model ${m} failed: ${err.code || ''} ${err.message}`);
+    }
+  }
+  throw lastErr;
+}
+
+// One streaming request to a single model via streamGenerateContent
+// (server-sent events, alt=sse). Resolves to the full text. Throws
+// GEMINI_ERROR on failure; the error carries `streamed: true` when tokens
+// were already delivered, so the caller knows a partial reply exists.
+async function streamGemini(model, body, onToken, externalSignal) {
+  if (!config.geminiConfigured) throw notConfigured();
+  const url = `${API_BASE}/models/${model}:streamGenerateContent?alt=sse&key=${encodeURIComponent(config.gemini.apiKey)}`;
+
+  // Inactivity timeout: the stream stays alive as long as tokens keep
+  // flowing, but aborts if nothing arrives for 60s (120s for the first
+  // token, which includes the model's cold start).
+  const ctrl = new AbortController();
+  let timeoutMs = 120000;
+  let timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  const bump = () => {
+    clearTimeout(timer);
+    timeoutMs = 60000;
+    timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  };
+  const signal = externalSignal ? AbortSignal.any([ctrl.signal, externalSignal]) : ctrl.signal;
+
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal,
+    });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err.name === 'AbortError') {
+      const wrapped = new Error('Gemini stream timed out before the first token.');
+      wrapped.status = 502; wrapped.code = 'GEMINI_ERROR'; throw wrapped;
+    }
+    const wrapped = new Error('Gemini stream request failed.');
+    wrapped.status = 502; wrapped.code = 'GEMINI_ERROR'; throw wrapped;
+  }
+  if (!res.ok) {
+    clearTimeout(timer);
+    const data = await res.json().catch(() => ({}));
+    const err = new Error(data?.error?.message || `Gemini request failed (${res.status}).`);
+    err.status = res.status === 429 ? 429 : 502;
+    err.code = 'GEMINI_ERROR';
+    console.error(`[gemini] stream ${model} failed: HTTP ${res.status}`);
+    throw err;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = '';
+  let full = '';
+  let streamed = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bump();
+      buf += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        let data;
+        try { data = JSON.parse(payload); } catch { continue; }
+        if (data.error) {
+          const err = new Error(data.error.message || 'Gemini stream error.');
+          err.status = data.error.code === 429 ? 429 : 502;
+          err.code = 'GEMINI_ERROR';
+          err.streamed = streamed;
+          throw err;
+        }
+        const text = extractText(data);
+        if (text) {
+          streamed = true;
+          full += text;
+          if (onToken) onToken(text);
+        }
+      }
+    }
+  } catch (err) {
+    if (err.code === 'GEMINI_ERROR') throw err;
+    if (err.name === 'AbortError') {
+      const wrapped = new Error(streamed ? 'Gemini stream stopped.' : 'Gemini stream timed out.');
+      wrapped.status = 502; wrapped.code = 'GEMINI_ERROR'; wrapped.streamed = streamed;
+      throw wrapped;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    try { reader.releaseLock(); } catch {}
+  }
+  return full;
+}
+
 // Image generation: returns { mimeType, base64 } or throws an honest error.
 async function generateImage({ prompt }) {
   const data = await callGemini(config.gemini.imageModel, {
@@ -148,4 +289,4 @@ async function editImage({ imageBuffer, mimeType, instruction }) {
   return img;
 }
 
-module.exports = { chatCompletion, generateImage, editImage, notConfigured };
+module.exports = { chatCompletion, streamChatCompletion, generateImage, editImage, notConfigured };

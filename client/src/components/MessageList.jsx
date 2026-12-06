@@ -32,10 +32,13 @@ export default function MessageList({ messages, searching }) {
         <div key={i} className="msg-user">{m.content}</div>
       ) : (
         <div key={i} className="msg-asst">
-          <h4>Fulo.AI said:</h4>
-          <div className="body">{m.content}</div>
+          {m.streaming && !m.content ? (
+            <div className="typing-dots" aria-label="Fulo.AI is typing"><span /><span /><span /></div>
+          ) : (
+            <div className="body">{m.content}{m.streaming && <span className="stream-cursor" />}</div>
+          )}
           {m.imageUrl && <img src={m.imageUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12, marginTop: 10 }} />}
-          <MessageActions msg={m} onShare={() => setShareFor(shareFor === i ? null : i)} />
+          {!m.streaming && <MessageActions msg={m} onShare={() => setShareFor(shareFor === i ? null : i)} />}
           {shareFor === i && (
             <div className="menu-pop" style={{ position: 'static', marginTop: 8, boxShadow: 'none' }}>
               <button onClick={async () => { try { await navigator.clipboard.writeText(location.href) } catch {} ; setShareFor(null) }}>🔗 Copy link</button>

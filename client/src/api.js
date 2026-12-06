@@ -77,6 +77,96 @@ async function reqWake(path, opts, onWake) {
   }
 }
 
+// Streaming chat: POST /api/chat/stream, server-sent events. Calls onToken
+// for every text delta as it arrives, so replies appear word by word like
+// ChatGPT; resolves with { reply, sources, conversationId, mode } when the
+// server sends `done`. If the stream fails before any token arrives
+// (network error / 5xx / timeout), wakes a sleeping instance and retries
+// once — the same pattern as reqWake. Once tokens have arrived there is no
+// retry: the caller keeps the partial reply instead of duplicating it.
+async function streamChat(body, { onToken, onMeta, onWake } = {}) {
+  const headers = { 'Content-Type': 'application/json' }
+  if (getToken()) headers.Authorization = `Bearer ${getToken()}`
+  let lastErr = null
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    // Inactivity timeout: 120s for the first token (covers a cold server),
+    // then 60s between tokens — the stream stays alive as long as words
+    // keep flowing.
+    const ctrl = new AbortController()
+    let timeoutMs = 120000
+    let timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    const bump = () => { clearTimeout(timer); timeoutMs = 60000; timer = setTimeout(() => ctrl.abort(), timeoutMs) }
+    try {
+      const res = await fetch(`${API_BASE}/api/chat/stream`, {
+        method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal,
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        const err = new Error(data.message || data.error || `Request failed (${res.status})`)
+        err.status = res.status; err.data = data
+        throw err
+      }
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buf = ''
+      let full = ''
+      let gotToken = false
+      let sources = []
+      try {
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          bump()
+          buf += decoder.decode(value, { stream: true })
+          let idx
+          while ((idx = buf.indexOf('\n\n')) >= 0) {
+            const raw = buf.slice(0, idx)
+            buf = buf.slice(idx + 2)
+            let event = 'message'
+            const dataLines = []
+            for (const line of raw.split('\n')) {
+              if (line.startsWith('event:')) event = line.slice(6).trim()
+              else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim())
+            }
+            if (!dataLines.length) continue
+            let data
+            try { data = JSON.parse(dataLines.join('\n')) } catch { continue }
+            if (event === 'meta') { if (data.sources) sources = data.sources; onMeta && onMeta(data) }
+            else if (event === 'token') { gotToken = true; full += data.text || ''; onToken && onToken(data.text || '') }
+            else if (event === 'done') { return { reply: data.reply || full, sources: data.sources || sources, conversationId: data.conversationId, mode: data.mode } }
+            else if (event === 'error') {
+              const err = new Error(data.message || 'The AI reply failed.')
+              err.streamed = gotToken; err.partial = full
+              throw err
+            }
+          }
+        }
+      } finally {
+        clearTimeout(timer)
+        try { reader.releaseLock() } catch {}
+      }
+      // Stream ended without a `done` event.
+      const err = new Error('The AI reply ended early.')
+      err.streamed = gotToken; err.partial = full
+      throw err
+    } catch (err) {
+      clearTimeout(timer)
+      if (err.streamed) throw err
+      lastErr = err
+      const unreachable = err instanceof TypeError || err.name === 'AbortError' || (err && err.status >= 500)
+      if (!unreachable || attempt === 2) throw err
+      if (onWake) onWake(true)
+      try {
+        const awake = await wakeUp()
+        if (!awake) throw err
+      } finally {
+        if (onWake) onWake(false)
+      }
+    }
+  }
+  throw lastErr
+}
+
 export const api = {
   // Auth — real server endpoints only. There is no offline fallback: if
   // the server cannot be reached, these throw and the UI shows an error.
@@ -103,6 +193,14 @@ export const api = {
     if (opts.mode) body.mode = opts.mode
     if (opts.temporary) return reqWake('/conversations/new/temp', { method: 'POST', body, auth: true }, onWake)
     return reqWake('/chat', { method: 'POST', body, auth: true }, onWake)
+  },
+  // Streaming chat — the default send path. Tokens render live as they
+  // arrive; the non-stream sendMessage above stays as the fallback.
+  sendMessageStream: (chatId, message, opts = {}, cbs = {}) => {
+    const body = { message }
+    if (opts.mode) body.mode = opts.mode
+    if (opts.temporary) body.temporary = true
+    return streamChat(body, cbs)
   },
   createChat: (title) => req('/conversations', { method: 'POST', body: { title } }),
   deleteChat: (id) => req(`/conversations/${id}`, { method: 'DELETE' }),

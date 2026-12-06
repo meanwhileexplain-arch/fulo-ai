@@ -7,7 +7,7 @@
 const express = require('express');
 const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
-const { chatCompletion } = require('../lib/gemini');
+const { chatCompletion, streamChatCompletion } = require('../lib/gemini');
 const { looksLikeNewsQuery, searchWeb, formatSourcesForPrompt } = require('../lib/search');
 
 const router = express.Router();
@@ -117,6 +117,148 @@ router.post('/', async (req, res, next) => {
     if (err.code === 'GEMINI_ERROR') {
       // The AI model itself failed (e.g. overloaded) — say so honestly
       // instead of the generic "couldn't reach the server".
+      return res.status(503).json({
+        error: 'ai_busy',
+        message: "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment.",
+      });
+    }
+    next(err);
+  }
+});
+
+// POST /api/chat/stream { conversationId?, message, mode?, temporary? }
+// Server-sent events: meta, token, done, error. Streams the reply token by
+// token like ChatGPT, so the first words appear within seconds instead of
+// after the whole reply is generated. The full reply is persisted to the DB
+// when the stream completes, exactly like POST /api/chat. Temporary chats
+// are never persisted. If the client disconnects mid-stream, the Gemini
+// stream is aborted and nothing partial is saved.
+router.post('/stream', async (req, res, next) => {
+  const started = Date.now();
+  const temporary = req.body.temporary === true;
+  const sendEvent = (event, data) => {
+    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
+  };
+  try {
+    const message = String(req.body.message || '').trim();
+    const mode = MODES[req.body.mode] ? req.body.mode : 'chat';
+    let conversationId = req.body.conversationId || null;
+
+    if (!message) {
+      return res.status(400).json({ error: 'empty_message', message: 'Please type a message.' });
+    }
+    if (message.length > 20000) {
+      return res.status(400).json({ error: 'message_too_long', message: 'Message is too long (max 20,000 characters).' });
+    }
+
+    const db = getPool();
+    let history = [];
+    if (!temporary) {
+      if (conversationId) {
+        const found = await db.query(
+          'SELECT id FROM conversations WHERE id = $1 AND user_id = $2',
+          [conversationId, req.user.id]
+        );
+        if (!found.rows.length) {
+          return res.status(404).json({ error: 'conversation_not_found', message: 'Conversation not found.' });
+        }
+      } else {
+        const created = await db.query(
+          'INSERT INTO conversations (user_id, title) VALUES ($1, $2) RETURNING id',
+          [req.user.id, titleFromMessage(message)]
+        );
+        conversationId = created.rows[0].id;
+      }
+      const historyRows = await db.query(
+        `SELECT role, content FROM messages
+         WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 20`,
+        [conversationId]
+      );
+      history = historyRows.rows.reverse()
+        .filter((m) => m.role !== 'system')
+        .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content }));
+    }
+
+    // Web search for news / current-event questions.
+    let sources = [];
+    let searchContext = '';
+    if (looksLikeNewsQuery(message)) {
+      sources = await searchWeb(message, 5);
+      if (sources.length) {
+        searchContext = '\n\nUse ONLY these web results to answer questions about current events, and cite them by number. If the results do not cover the question, say so instead of guessing.\nWeb results:\n' + formatSourcesForPrompt(sources);
+      }
+    }
+
+    // SSE headers — sent immediately so the client can show its typing
+    // indicator at once. X-Accel-Buffering off so proxies don't hold the
+    // stream back until it finishes.
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders();
+    console.log(`[chat] stream request user=${req.user.id} mode=${mode} msgLen=${message.length} conv=${conversationId || 'new'}${temporary ? ' temp' : ''}`);
+    sendEvent('meta', { conversationId, sources, mode });
+
+    // Abort the Gemini stream if the client disconnects before it finishes.
+    const abortCtrl = new AbortController();
+    let completed = false;
+    const onClose = () => { if (!completed) abortCtrl.abort(); };
+    res.on('close', onClose);
+
+    let full = '';
+    try {
+      full = await streamChatCompletion({
+        prompt: message + searchContext,
+        systemInstruction: MODES[mode].system,
+        history,
+        onToken: (t) => sendEvent('token', { text: t }),
+        signal: abortCtrl.signal,
+      });
+    } finally {
+      res.off('close', onClose);
+    }
+    completed = true;
+
+    // Persist both messages — exactly like the non-stream route — unless
+    // this was a temporary chat.
+    if (!temporary) {
+      await db.query(
+        "INSERT INTO messages (conversation_id, role, content, mode) VALUES ($1, 'user', $2, $3)",
+        [conversationId, message, mode]
+      );
+      await db.query(
+        "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4)",
+        [conversationId, full, mode, JSON.stringify(sources)]
+      );
+      await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [conversationId]);
+    }
+    console.log(`[chat] stream reply user=${req.user.id} conv=${conversationId} mode=${mode} ${Date.now() - started}ms replyLen=${full.length} sources=${sources.length}`);
+    sendEvent('done', { reply: full, sources, conversationId, mode });
+    res.end();
+  } catch (err) {
+    console.error(`[chat] stream failed user=${req.user && req.user.id} mode=${req.body && req.body.mode ? req.body.mode : 'chat'} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
+    // Headers already sent: the client is listening on the stream, so send
+    // an error event instead of a JSON response.
+    if (res.headersSent) {
+      const msg = err.code === 'GEMINI_NOT_CONFIGURED'
+        ? 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).'
+        : err.code === 'GEMINI_ERROR'
+          ? "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment."
+          : 'Something went wrong on the server. Please try again.';
+      sendEvent('error', { message: msg });
+      try { res.end(); } catch {}
+      return;
+    }
+    if (err.code === 'GEMINI_NOT_CONFIGURED') {
+      return res.status(503).json({
+        error: 'ai_not_configured',
+        message: 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).',
+      });
+    }
+    if (err.code === 'GEMINI_ERROR') {
       return res.status(503).json({
         error: 'ai_busy',
         message: "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment.",

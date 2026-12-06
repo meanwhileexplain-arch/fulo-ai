@@ -68,11 +68,15 @@ export default function Composer({ draftKey, placeholder = 'Ask Fulo.AI', onSend
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
             aria-label="Message Fulo.AI"
           />
-          <button className="icon-btn" title={listening ? 'Stop dictation' : 'Dictate'} onClick={dictation} style={listening ? { background: 'var(--bubble)' } : {}}>🎙️</button>
+          <button className="icon-btn" title={listening ? 'Stop dictation' : 'Dictate'} aria-label="Dictate" onClick={dictation} style={listening ? { background: 'var(--bubble)' } : {}}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5" /></svg>
+          </button>
           {text.trim() ? (
             <button className="send-btn" disabled={disabled} onClick={submit} aria-label="Send">↑</button>
           ) : (
-            <button className="voice-btn" title="Voice mode" onClick={() => { if (onRequireAuth && !onRequireAuth()) return; onPick && onPick('voice') }}>🔊</button>
+            <button className="voice-btn" title="Voice mode" aria-label="Voice mode" onClick={() => { if (onRequireAuth && !onRequireAuth()) return; onPick && onPick('voice') }}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4" /></svg>
+            </button>
           )}
         </div>
       </div>
