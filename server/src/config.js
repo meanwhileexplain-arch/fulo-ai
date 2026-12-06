@@ -22,6 +22,9 @@ const config = {
     clientId: process.env.GMAIL_CLIENT_ID || '',
     clientSecret: process.env.GMAIL_CLIENT_SECRET || '',
     refreshToken: process.env.GMAIL_REFRESH_TOKEN || '',
+    // App password (16 letters) from myaccount.google.com/apppasswords —
+    // the simple path, no Google Cloud project or card needed.
+    appPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
     sender: process.env.GMAIL_SENDER || '',
   },
 
@@ -38,9 +41,12 @@ const config = {
 };
 
 // Convenience checks used by routes to fail honestly when a provider is missing.
+// Gmail counts as configured with EITHER the simple app-password path
+// (GMAIL_SENDER + GMAIL_APP_PASSWORD) OR the full OAuth2 path.
 config.gmailConfigured = Boolean(
-  config.gmail.clientId && config.gmail.clientSecret &&
-  config.gmail.refreshToken && config.gmail.sender
+  (config.gmail.sender && config.gmail.appPassword) ||
+  (config.gmail.clientId && config.gmail.clientSecret &&
+    config.gmail.refreshToken && config.gmail.sender)
 );
 config.geminiConfigured = Boolean(config.gemini.apiKey);
 config.dbConfigured = Boolean(config.databaseUrl);

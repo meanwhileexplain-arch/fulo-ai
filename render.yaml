@@ -32,16 +32,21 @@ services:
       - key: GEMINI_API_KEY
         sync: false
 
-      # --- Email OTP (Gmail OAuth) ---
-      # From Google Cloud Console (see README step E). These four values let
-      # Fulo.AI send OTP emails from your Gmail account.
+      # --- Email OTP (Gmail app password — SIMPLE, no Cloud project/card) ---
+      # From myaccount.google.com/apppasswords (needs 2-Step Verification on
+      # that Gmail account first). The 16-letter code goes here.
+      - key: GMAIL_APP_PASSWORD
+        sync: false
+      # The Gmail address OTPs are sent FROM (e.g. sores.altun@gmail.com).
+      - key: GMAIL_SENDER
+        sync: false
+      # --- Email OTP (Gmail OAuth2 — older path, optional) ---
+      # Only needed if you use OAuth instead of the app password above.
       - key: GMAIL_CLIENT_ID
         sync: false
       - key: GMAIL_CLIENT_SECRET
         sync: false
       - key: GMAIL_REFRESH_TOKEN
-        sync: false
-      - key: GMAIL_SENDER
         sync: false
 
       # Random secret used to sign login sessions. Render generates it.
