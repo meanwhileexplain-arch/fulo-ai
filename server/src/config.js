@@ -17,6 +17,18 @@ function normalizeDatabaseUrl(raw) {
   return s;
 }
 
+// Render env-var keys are case-sensitive, and the app-password key was
+// typed with mixed case on the dashboard (Gmail_app_password), which the
+// server then could not see. Look keys up case-insensitively so any
+// capitalisation works.
+function envInsensitive(name) {
+  const target = name.toUpperCase();
+  for (const [k, v] of Object.entries(process.env)) {
+    if (k.toUpperCase() === target) return v;
+  }
+  return '';
+}
+
 const config = {
   port: parseInt(process.env.PORT || '3000', 10),
   env: process.env.NODE_ENV || 'development',
@@ -38,11 +50,11 @@ const config = {
     refreshToken: process.env.GMAIL_REFRESH_TOKEN || '',
     // App password (16 letters) from myaccount.google.com/apppasswords —
     // the simple path, no Google Cloud project or card needed.
-    appPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
+    appPassword: (envInsensitive('GMAIL_APP_PASSWORD') || '').replace(/\s+/g, ''),
     // The Render service still carries the older key name GMAIL_FROM_ADDRESS
     // (created by the first Blueprint sync before the rename). Accept either
     // name so the sender works without a dashboard rename.
-    sender: process.env.GMAIL_SENDER || process.env.GMAIL_FROM_ADDRESS || '',
+    sender: envInsensitive('GMAIL_SENDER') || envInsensitive('GMAIL_FROM_ADDRESS') || '',
   },
 
   searchApiKey: process.env.SEARCH_API_KEY || '',
