@@ -2,15 +2,25 @@ import React, { useRef, useState } from 'react'
 import Composer from '../components/Composer.jsx'
 import { api } from '../api.js'
 
+// Style tiles use one consistent line-art image icon, like ChatGPT's
+// image picker — no emoji.
+const TileIcon = () => (
+  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <circle cx="9" cy="10" r="1.8" />
+    <path d="M3 17l5-5 4 4 3-3 6 6" />
+  </svg>
+)
+
 export const IMAGE_STYLES = [
-  { id: 'anime', icon: '🎞️', label: 'Anime reaction GIF', prompt: 'An anime-style reaction GIF, expressive face, vibrant colours' },
-  { id: 'aerial', icon: '🚁', label: 'Aerial view', prompt: 'A dramatic aerial view, drone photography, top-down perspective' },
-  { id: 'tin', icon: '🥫', label: "Collector's tin", prompt: "A vintage collector's tin design, illustrated, nostalgic packaging art" },
-  { id: '80s', icon: '📼', label: "'80s flashback", prompt: 'A retro 1980s flashback photo, film grain, neon colours, vintage style' },
-  { id: 'caricature', icon: '🎨', label: 'Caricature', prompt: 'A playful caricature portrait, exaggerated features, cartoon style' },
-  { id: 'sketch', icon: '✏️', label: 'Sketch', prompt: 'A hand-drawn pencil sketch, fine lines, artistic shading' },
-  { id: 'stickers', icon: '⭐', label: 'Stickers', prompt: 'A cute die-cut sticker design, bold outline, white background' },
-  { id: 'booth', icon: '📸', label: 'Photo booth', prompt: 'A fun photo booth strip, four frames, candid smiles' },
+  { id: 'anime', label: 'Anime reaction GIF', prompt: 'An anime-style reaction GIF, expressive face, vibrant colours' },
+  { id: 'aerial', label: 'Aerial view', prompt: 'A dramatic aerial view, drone photography, top-down perspective' },
+  { id: 'tin', label: "Collector's tin", prompt: "A vintage collector's tin design, illustrated, nostalgic packaging art" },
+  { id: '80s', label: "'80s flashback", prompt: 'A retro 1980s flashback photo, film grain, neon colours, vintage style' },
+  { id: 'caricature', label: 'Caricature', prompt: 'A playful caricature portrait, exaggerated features, cartoon style' },
+  { id: 'sketch', label: 'Sketch', prompt: 'A hand-drawn pencil sketch, fine lines, artistic shading' },
+  { id: 'stickers', label: 'Stickers', prompt: 'A cute die-cut sticker design, bold outline, white background' },
+  { id: 'booth', label: 'Photo booth', prompt: 'A fun photo booth strip, four frames, candid smiles' },
 ]
 const MORE_STYLES = ['Watercolour', 'Cyberpunk', 'Oil painting', 'Pixel art', 'Origami', 'Claymation']
 
@@ -47,10 +57,10 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
         <div className="grid-4">
           {IMAGE_STYLES.map(s => (
             <button key={s.id} className="tile" onClick={() => { if (!onRequireAuth()) return; setPrompt(s.prompt); toast(`Style added: ${s.label}. Edit the prompt below, then send.`) }}>
-              <div className="thumb">{s.icon}</div><b>{s.label}</b>
+              <div className="thumb"><TileIcon /></div><b>{s.label}</b>
             </button>
           ))}
-          {showMore && MORE_STYLES.map(s => <button key={s} className="tile blurred"><div className="thumb">🖼️</div><b>{s}</b></button>)}
+          {showMore && MORE_STYLES.map(s => <button key={s} className="tile blurred"><div className="thumb"><TileIcon /></div><b>{s}</b></button>)}
         </div>
         <button className="btn" style={{ marginTop: 12 }} onClick={() => setShowMore(!showMore)}>{showMore ? 'Show fewer styles' : 'Show more styles'}</button>
       </div>

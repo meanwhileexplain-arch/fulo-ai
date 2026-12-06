@@ -19,7 +19,7 @@ export default function VideoPage({ onRequireAuth }) {
   return (
     <div className="center">
       <h1 className="page-head">Video</h1>
-      <p className="note">🎬 Describe your video below and Fulo.AI will write you a full video plan (shots, timing and style) you can use right away.</p>
+      <p className="note">Describe your video below and Fulo.AI will write you a full video plan (shots, timing and style) you can use right away.</p>
       <textarea value={prompt} onChange={e => setPrompt(e.target.value)} rows={3} placeholder="Describe the video you want — e.g. a rusty tractor being restored…" style={{ width: '100%', border: '1px solid var(--border)', borderRadius: 12, padding: 12, marginTop: 14 }} />
       <button className="btn dark" style={{ marginTop: 10 }} disabled={!prompt.trim() || busy} onClick={makePlan}>{busy ? 'Writing plan…' : 'Create video plan'}</button>
       {plan && <div className="card" style={{ whiteSpace: 'pre-wrap', marginTop: 16 }}>{plan}</div>}

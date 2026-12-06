@@ -9,6 +9,7 @@ import VideoPage from './pages/VideoPage.jsx'
 import DeepResearchPage from './pages/DeepResearchPage.jsx'
 import ExplorePage from './pages/ExplorePage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
+import VoiceMode from './components/VoiceMode.jsx'
 import { Logo, LogoMark } from './components/Logo.jsx'
 import { api, setToken, wakeUp } from './api.js'
 import { load, save, uid, offlineReply, WELCOME_MESSAGE, WELCOME_TITLE, isWelcomeOnlyChat, dedupeWelcomeChats } from './store.js'
@@ -82,10 +83,14 @@ export default function App() {
   }
   const logout = () => { setToken(''); setUser(null); localStorage.removeItem('fulo_user'); setActiveChatId(null); setView('chat'); api.logout().catch(() => {}) }
 
-  const send = async (text) => {
-    if (!requireAuth()) return
-    if (sending) return
+  // Returns the final assistant reply text (so Voice mode can read it
+  // aloud). `extra.onToken` receives streamed tokens live, in addition to
+  // the tokens rendered in the chat.
+  const send = async (text, extra = {}) => {
+    if (!requireAuth()) return ''
+    if (sending) return ''
     setSending(true)
+    let finalReply = ''
     let chatId = activeChatId
     let chat = activeChat
     if (!chat) {
@@ -103,12 +108,12 @@ export default function App() {
     const asstIdx = messages.length + 1
     update(c => ({ ...c, messages: [...c.messages, { role: 'assistant', content: '', streaming: true }] }))
     const appendToken = (t) => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, content: m.content + t } : m) }))
-    const finishAsst = (content, sources) => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { role: 'assistant', content, sources: sources || [] } : m) }))
+    const finishAsst = (content, sources) => { finalReply = content; update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { role: 'assistant', content, sources: sources || [] } : m) })) }
     const stopStreaming = () => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, streaming: false } : m) }))
     let gotToken = false
     try {
       const data = await api.sendMessageStream(chatId, text, { temporary: tempChat }, {
-        onToken: (t) => { gotToken = true; appendToken(t) },
+        onToken: (t) => { gotToken = true; appendToken(t); extra.onToken && extra.onToken(t) },
         onWake: (w) => setWaking(w),
       })
       finishAsst(data.reply || '', data.sources)
@@ -137,6 +142,7 @@ export default function App() {
     } finally {
       setSearching(false); setWaking(false); setSending(false)
     }
+    return finalReply
   }
   const onPick = (id, item) => {
     if (id === 'voice') return setView('voice')
@@ -168,7 +174,9 @@ export default function App() {
       <main className="main">
         <header className="topbar">
           <div className="top-left">
-            {!sidebarOpen && <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">☰</button>}
+            {!sidebarOpen && <button className="icon-btn top-menu-btn" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 7h9M4 12h16" /></svg>
+            </button>}
             {view === 'chat' && <button className="icon-btn" title="Temporary Chat" onClick={() => { if (!requireAuth()) return; setTempChat(!tempChat); setActiveChatId(null) }}>
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
             </button>}
@@ -178,7 +186,7 @@ export default function App() {
           </div>
           <div className="auth-btns">
             {!user ? <>
-              <button className="btn" onClick={openAuth}>Log in</button>
+              <button className="btn dark" onClick={openAuth}>Log in</button>
             </> : <>
               <span className="top-user">{user.name || user.email}</span>
               <button className="btn" onClick={logout}>Log out</button>
@@ -227,13 +235,7 @@ export default function App() {
             {filteredChats.map(c => <button key={c.id} className="chat-item" style={{ marginTop: 8 }} onClick={() => { setActiveChatId(c.id); setView('chat') }}><span>{c.title}</span></button>)}
             {filteredChats.length === 0 && <p style={{ color: 'var(--muted)' }}>No chats found.</p>}
           </div>}
-          {view === 'voice' && <div className="center voice-screen">
-            <h1 className="page-head">Voice mode</h1>
-            <p style={{ color: 'var(--muted)' }}>Talk to Fulo.AI — tap the orb and speak. Fulo.AI reads its replies aloud.</p>
-            <div className="voice-orb">🎙️</div>
-            <button className="btn dark" onClick={() => setView('chat')}>Back to chat</button>
-            <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 16 }}>Voice mode is coming soon — the orb is a placeholder for now.</p>
-          </div>}
+          {view === 'voice' && <VoiceMode onExit={() => setView('chat')} onSend={send} onGoImages={() => setView('images')} requireAuth={requireAuth} />}
         </div>
       </main>
       {toast && <div className="toast">{toast}</div>}
