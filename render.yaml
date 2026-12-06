@@ -41,8 +41,12 @@ services:
         sync: false
       - key: GMAIL_REFRESH_TOKEN
         sync: false
-      - key: GMAIL_FROM_ADDRESS
+      - key: GMAIL_SENDER
         sync: false
+
+      # Random secret used to sign login sessions. Render generates it.
+      - key: SESSION_SECRET
+        generateValue: true
 
       # --- App settings (safe defaults, no secrets) ---
       - key: NODE_ENV
