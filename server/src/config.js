@@ -48,9 +48,6 @@ const config = {
     clientId: process.env.GMAIL_CLIENT_ID || '',
     clientSecret: process.env.GMAIL_CLIENT_SECRET || '',
     refreshToken: process.env.GMAIL_REFRESH_TOKEN || '',
-    // App password (16 letters) from myaccount.google.com/apppasswords —
-    // the simple path, no Google Cloud project or card needed.
-    appPassword: (envInsensitive('GMAIL_APP_PASSWORD') || '').replace(/\s+/g, ''),
     // The Render service still carries the older key name GMAIL_FROM_ADDRESS
     // (created by the first Blueprint sync before the rename). Accept either
     // name so the sender works without a dashboard rename.
@@ -70,12 +67,12 @@ const config = {
 };
 
 // Convenience checks used by routes to fail honestly when a provider is missing.
-// Gmail counts as configured with EITHER the simple app-password path
-// (GMAIL_SENDER + GMAIL_APP_PASSWORD) OR the full OAuth2 path.
+// Gmail counts as configured ONLY with the full OAuth2 set — client ID +
+// client secret + refresh token + sender. Gmail SMTP (app password) is
+// blocked from Render's free tier, so the app-password path was removed.
 config.gmailConfigured = Boolean(
-  (config.gmail.sender && config.gmail.appPassword) ||
-  (config.gmail.clientId && config.gmail.clientSecret &&
-    config.gmail.refreshToken && config.gmail.sender)
+  config.gmail.clientId && config.gmail.clientSecret &&
+    config.gmail.refreshToken && config.gmail.sender
 );
 config.geminiConfigured = Boolean(config.gemini.apiKey);
 config.dbConfigured = Boolean(config.databaseUrl);

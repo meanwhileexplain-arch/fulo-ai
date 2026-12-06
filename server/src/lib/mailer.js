@@ -1,60 +1,55 @@
-// Sends the OTP email through Gmail.
-// Two ways to connect (env vars, see server/README.md):
-//   1. App password (SIMPLE — no Google Cloud project, no card): set
-//      GMAIL_SENDER + GMAIL_APP_PASSWORD. The app password is made at
-//      myaccount.google.com/apppasswords after turning on 2-Step
-//      Verification for that Gmail account. It sends via Gmail SMTP.
-//   2. OAuth2 (older path): GMAIL_CLIENT_ID + GMAIL_CLIENT_SECRET +
-//      GMAIL_REFRESH_TOKEN + GMAIL_SENDER, via the Gmail API.
-// If Gmail is not configured, sendOtp() returns { ok:false,
+// Sends the OTP email through the Gmail API over HTTPS.
+// Gmail SMTP is blocked from Render's free tier (outbound port 465 is
+// dropped), so SMTP is NOT used here at all — no nodemailer, no app
+// password. Sending needs three env vars (see server/README.md):
+//   GMAIL_CLIENT_ID + GMAIL_CLIENT_SECRET + GMAIL_REFRESH_TOKEN
+// plus GMAIL_SENDER (the address OTPs are sent FROM, e.g.
+// sores.altun@gmail.com — must be the account the refresh token
+// belongs to). The refresh token is issued for the scope
+// https://www.googleapis.com/auth/gmail.send.
+// NOTE: the Google Cloud OAuth consent screen is in Testing mode, so a
+// refresh token expires after 7 days; when it does, a new one has to be
+// issued the same way and the GMAIL_REFRESH_TOKEN env var updated.
+// If Gmail is not configured, sendOtpEmail() returns { ok:false,
 // reason:'email_not_configured' } and the caller reports that honestly —
 // it never leaks the code as a workaround.
-const nodemailer = require('nodemailer');
-const net = require('net');
-const { google } = require('googleapis');
 const config = require('../config');
 
-function getSmtpTransport() {
-  if (!config.gmail.appPassword || !config.gmail.sender) return null;
-  return nodemailer.createTransport({
-    host: 'smtp.gmail.com',
-    port: 465,
-    secure: true,
-    auth: { user: config.gmail.sender, pass: config.gmail.appPassword },
-    // Render's free tier appears to drop outbound SMTP (port 465): without
-    // timeouts a blocked connect hangs for nodemailer's 2-minute default
-    // and the OTP request never answers. Fail fast instead so the caller
-    // can report an honest error.
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 20000,
+// Plain fetch (Node 20+ has global fetch) — no extra dependency.
+// The Gmail API is plain HTTPS, so googleapis is not needed.
+const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const SEND_URL = 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send';
+
+// Whether the most recent send attempt failed. The health endpoint
+// reports 'error' in that case so a dead token is visible without
+// dashboard access; a successful send clears it again.
+let lastSendFailed = false;
+
+function getGmailApiStatus() {
+  if (!config.gmailConfigured) return 'not_configured';
+  return lastSendFailed ? 'error' : 'configured';
+}
+
+// Exchange the refresh token for a short-lived access token.
+async function getAccessToken() {
+  const res = await fetch(TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: config.gmail.clientId,
+      client_secret: config.gmail.clientSecret,
+      refresh_token: config.gmail.refreshToken,
+      grant_type: 'refresh_token',
+    }),
+    signal: AbortSignal.timeout(10000),
   });
-}
-
-// One-shot TCP probe of Gmail SMTP, run once at boot: reports whether
-// outbound port 465 is reachable from this host at all. Cached; the
-// health endpoint exposes it so a blocked SMTP path is visible without
-// dashboard access. 'unknown' until the probe finishes.
-let smtpStatus = 'unknown';
-let smtpProbed = false;
-function probeSmtp() {
-  if (smtpProbed) return;
-  smtpProbed = true;
-  const socket = net.connect({ host: 'smtp.gmail.com', port: 465, timeout: 5000 });
-  socket.once('connect', () => { smtpStatus = 'reachable'; socket.destroy(); });
-  socket.once('timeout', () => { smtpStatus = 'blocked'; socket.destroy(); });
-  socket.once('error', () => { smtpStatus = 'blocked'; socket.destroy(); });
-}
-function getSmtpStatus() { return smtpStatus; }
-
-function getGmailApiClient() {
-  if (!config.gmail.clientId || !config.gmail.clientSecret || !config.gmail.refreshToken) return null;
-  const oauth2 = new google.auth.OAuth2(
-    config.gmail.clientId,
-    config.gmail.clientSecret
-  );
-  oauth2.setCredentials({ refresh_token: config.gmail.refreshToken });
-  return google.gmail({ version: 'v1', auth: oauth2 });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => '');
+    throw new Error(`token exchange failed (HTTP ${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+  }
+  const data = await res.json();
+  if (!data.access_token) throw new Error('token exchange returned no access token');
+  return data.access_token;
 }
 
 async function sendOtpEmail(to, code) {
@@ -73,21 +68,6 @@ async function sendOtpEmail(to, code) {
     '— Fulo.AI',
   ].join('\n');
 
-  // Preferred path: Gmail SMTP with an app password.
-  const smtp = getSmtpTransport();
-  if (smtp) {
-    try {
-      await smtp.sendMail({ from: `Fulo.AI <${config.gmail.sender}>`, to, subject, text: body });
-      return { ok: true };
-    } catch (err) {
-      console.error('[mail] Gmail SMTP send failed:', err.message);
-      return { ok: false, reason: 'email_send_failed' };
-    }
-  }
-
-  // Fallback path: Gmail API with OAuth2.
-  const gmail = getGmailApiClient();
-  if (!gmail) return { ok: false, reason: 'email_not_configured' };
   const raw = Buffer.from(
     `From: Fulo.AI <${config.gmail.sender}>\r\n` +
     `To: ${to}\r\n` +
@@ -97,12 +77,29 @@ async function sendOtpEmail(to, code) {
   ).toString('base64url');
 
   try {
-    await gmail.users.messages.send({ userId: 'me', requestBody: { raw } });
+    const accessToken = await getAccessToken();
+    const res = await fetch(SEND_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ raw }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`Gmail API send failed (HTTP ${res.status})${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+    }
+    lastSendFailed = false;
     return { ok: true };
   } catch (err) {
+    // Never log tokens: the error text only carries HTTP status + Google's
+    // error message (e.g. invalid_grant when the refresh token expired).
     console.error('[mail] Gmail API send failed:', err.message);
+    lastSendFailed = true;
     return { ok: false, reason: 'email_send_failed' };
   }
 }
 
-module.exports = { sendOtpEmail, probeSmtp, getSmtpStatus };
+module.exports = { sendOtpEmail, getGmailApiStatus };
