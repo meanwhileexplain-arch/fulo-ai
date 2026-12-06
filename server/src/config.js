@@ -39,7 +39,10 @@ const config = {
     // App password (16 letters) from myaccount.google.com/apppasswords —
     // the simple path, no Google Cloud project or card needed.
     appPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
-    sender: process.env.GMAIL_SENDER || '',
+    // The Render service still carries the older key name GMAIL_FROM_ADDRESS
+    // (created by the first Blueprint sync before the rename). Accept either
+    // name so the sender works without a dashboard rename.
+    sender: process.env.GMAIL_SENDER || process.env.GMAIL_FROM_ADDRESS || '',
   },
 
   searchApiKey: process.env.SEARCH_API_KEY || '',
