@@ -3,6 +3,20 @@
 // needs it reports honestly ("not configured") instead of faking a result.
 require('dotenv').config();
 
+// The DATABASE_URL is often pasted from Neon's ".env snippet", which looks
+// like:  DATABASE_URL="postgresql://user:pass@host/db?sslmode=require"
+// If the whole line (or just the surrounding quotes) is pasted into Render,
+// node-postgres misreads it and tries to connect to a host literally called
+// "base" (getaddrinfo ENOTFOUND base). Pull out just the URL part so every
+// paste variant works.
+function normalizeDatabaseUrl(raw) {
+  let s = (raw || '').trim();
+  const m = s.match(/postgres(?:ql)?:\/\/\S+/);
+  if (m) s = m[0];
+  s = s.replace(/^["']+|["']+$/g, '').trim();
+  return s;
+}
+
 const config = {
   port: parseInt(process.env.PORT || '3000', 10),
   env: process.env.NODE_ENV || 'development',
@@ -10,7 +24,7 @@ const config = {
   // Random secret used to sign session tokens. Must be set in production.
   sessionSecret: process.env.SESSION_SECRET || '',
 
-  databaseUrl: process.env.DATABASE_URL || '',
+  databaseUrl: normalizeDatabaseUrl(process.env.DATABASE_URL),
 
   gemini: {
     apiKey: process.env.GEMINI_API_KEY || '',
