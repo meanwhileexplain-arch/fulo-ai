@@ -76,8 +76,8 @@ export default function AuthFlow({ onDone, onCancel }) {
       else setEmailErr(msg)
     } finally { setBusy(false); setWaking(false) }
   }
-  const verify = async () => {
-    const code = otp.join('')
+  const verify = async (codeOverride) => {
+    const code = codeOverride || otp.join('')
     if (code.length < 6) { setOtpErr('Enter the 6-digit code.'); return }
     setBusy(true); setOtpErr('')
     try {
@@ -126,6 +126,9 @@ export default function AuthFlow({ onDone, onCancel }) {
     if (!/^\d?$/.test(v)) return
     const next = [...otp]; next[i] = v; setOtp(next)
     if (v && i < 5) otpRefs.current[i + 1]?.focus()
+    // ChatGPT auto-submits the moment the 6th digit is entered — no
+    // extra Verify tap needed.
+    if (next.join('').length === 6) verify(next.join(''))
   }
   const otpKey = (i, e) => {
     if (e.key === 'Backspace' && !otp[i] && i > 0) otpRefs.current[i - 1]?.focus()

@@ -22,7 +22,14 @@ export const IMAGE_STYLES = [
   { id: 'stickers', label: 'Stickers', prompt: 'A cute die-cut sticker design, bold outline, white background' },
   { id: 'booth', label: 'Photo booth', prompt: 'A fun photo booth strip, four frames, candid smiles' },
 ]
-const MORE_STYLES = ['Watercolour', 'Cyberpunk', 'Oil painting', 'Pixel art', 'Origami', 'Claymation']
+const MORE_STYLES = [
+  { id: 'watercolour', label: 'Watercolour', prompt: 'A soft watercolour painting, gentle washes of colour' },
+  { id: 'cyberpunk', label: 'Cyberpunk', prompt: 'A cyberpunk scene, neon lights, futuristic city' },
+  { id: 'oil', label: 'Oil painting', prompt: 'A classical oil painting, rich texture, dramatic light' },
+  { id: 'pixel', label: 'Pixel art', prompt: 'Retro pixel art, 16-bit style, crisp pixels' },
+  { id: 'origami', label: 'Origami', prompt: 'An origami paper sculpture, folded paper art' },
+  { id: 'clay', label: 'Claymation', prompt: 'A claymation figure, handmade clay, soft studio light' },
+]
 
 export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
   const [prompt, setPrompt] = useState('')
@@ -44,6 +51,7 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
       setResult({ error: e.message || 'Image generation failed. Please try again.' })
     } finally { setBusy(false) }
   }
+  const pickStyle = (s) => { if (!onRequireAuth()) return; setPrompt(s.prompt); toast(`Style added: ${s.label}. Edit the prompt below, then send.`) }
   const onFile = (e) => {
     const f = e.target.files?.[0]; if (!f) return
     const r = new FileReader(); r.onload = () => setRefImage(r.result); r.readAsDataURL(f)
@@ -56,11 +64,15 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
         <p style={{ color: 'var(--muted)' }}>Pick a style — it fills the composer with a preset prompt. Nothing is generated until you send it.</p>
         <div className="grid-4">
           {IMAGE_STYLES.map(s => (
-            <button key={s.id} className="tile" onClick={() => { if (!onRequireAuth()) return; setPrompt(s.prompt); toast(`Style added: ${s.label}. Edit the prompt below, then send.`) }}>
+            <button key={s.id} className="tile" onClick={() => pickStyle(s)}>
               <div className="thumb"><TileIcon /></div><b>{s.label}</b>
             </button>
           ))}
-          {showMore && MORE_STYLES.map(s => <button key={s} className="tile blurred"><div className="thumb"><TileIcon /></div><b>{s}</b></button>)}
+          {showMore && MORE_STYLES.map(s => (
+            <button key={s.id} className="tile" onClick={() => pickStyle(s)}>
+              <div className="thumb"><TileIcon /></div><b>{s.label}</b>
+            </button>
+          ))}
         </div>
         <button className="btn" style={{ marginTop: 12 }} onClick={() => setShowMore(!showMore)}>{showMore ? 'Show fewer styles' : 'Show more styles'}</button>
       </div>

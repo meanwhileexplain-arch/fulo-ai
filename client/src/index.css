@@ -101,7 +101,20 @@ a { color: var(--blue); }
 .msg-list { max-width: 760px; width: 100%; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 28px; }
 .msg-user { align-self: flex-end; background: var(--bubble); border-radius: 20px; padding: 10px 16px; max-width: 80%; white-space: pre-wrap; color: var(--text); }
 .msg-asst { align-self: stretch; }
-.msg-asst .body { white-space: pre-wrap; line-height: 1.6; color: var(--text); }
+.msg-asst .body { line-height: 1.7; color: var(--text); font-size: 16px; }
+/* Rendered markdown inside assistant replies (bold, lists, code, headings).
+   The renderer escapes HTML first, so model output can never inject markup. */
+.md p { margin: 0 0 12px; }
+.md p:last-child { margin-bottom: 0; }
+.md h3 { font-size: 17px; margin: 16px 0 8px; }
+.md h4 { font-size: 16px; margin: 14px 0 6px; }
+.md h5, .md h6 { font-size: 15px; margin: 12px 0 6px; }
+.md ul, .md ol { margin: 4px 0 12px; padding-left: 22px; }
+.md li { margin: 4px 0; }
+.md pre { background: var(--bubble); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; margin: 0 0 12px; white-space: pre; }
+.md code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--bubble); border-radius: 5px; padding: 1px 5px; }
+.md pre code { background: none; padding: 0; }
+.md a { color: var(--blue); }
 /* Streaming: three-dot typing indicator while waiting for the first token,
    and a blinking cursor at the end of the reply while it streams in. */
 .typing-dots { display: inline-flex; gap: 5px; padding: 12px 0; }
@@ -138,12 +151,27 @@ a { color: var(--blue); }
 .tile { border: 1px solid var(--border); border-radius: 14px; padding: 12px; text-align: left; background: var(--bg); color: var(--text); min-height: 110px; }
 .tile:hover { background: var(--hover); }
 .tile .thumb { font-size: 28px; margin-bottom: 8px; }
-.tile.blurred { filter: blur(4px); pointer-events: none; }
 .card { border: 1px solid var(--border); border-radius: 16px; padding: 18px; margin: 12px 0; background: var(--bg); color: var(--text); }
 .settings { display: flex; gap: 24px; }
 .settings nav { width: 200px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings nav button { text-align: left; padding: 9px 10px; border-radius: 8px; color: var(--text); }
 .settings nav button.active { background: var(--active); }
+/* Hero footer — ChatGPT's full disclaimer under the home screen. */
+.hero-foot { text-align: center; color: var(--muted); font-size: 12px; line-height: 1.6; margin: 28px auto 0; max-width: 760px; padding: 0 20px; }
+.hero-foot a { color: var(--muted); text-decoration: underline; }
+/* Logged-out sidebar bottom row — ChatGPT's blue Chat pill + gear button. */
+.side-bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+.chat-fab { background: var(--blue); color: #fff; border-radius: 999px; padding: 11px 20px; font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
+.chat-fab .ico { display: inline-flex; }
+.chat-fab .ico svg { width: 18px; height: 18px; }
+.gear-btn { width: 44px; height: 44px; border-radius: 50%; background: var(--bubble); display: inline-flex; align-items: center; justify-content: center; color: var(--text); }
+.gear-btn svg { width: 20px; height: 20px; }
+@media (max-width: 700px) {
+  /* Settings on a phone: stack the nav above the content instead of a
+     cramped 200px side column. */
+  .settings { flex-direction: column; gap: 12px; }
+  .settings nav { width: 100%; flex-direction: row; flex-wrap: wrap; }
+}
 .kv { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .toggle { width: 44px; height: 24px; border-radius: 999px; background: var(--border); position: relative; }
 .toggle.on { background: var(--btn-bg); }

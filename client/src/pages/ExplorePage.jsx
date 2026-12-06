@@ -4,14 +4,13 @@ import { uid } from '../store.js'
 
 // Projects (+ Tasks view), Study mode, Canvas editor, scheduled tasks,
 // custom GPTs / Skills in Explore — all in one file, driven by `tab`.
-export default function ExplorePage({ tab = 'projects', onRequireAuth, toast }) {
+export default function ExplorePage({ tab = 'projects', onRequireAuth, toast, onStartChat, onStartStudy }) {
   const [projects, setProjects] = useState(() => JSON.parse(localStorage.getItem('fulo_projects') || '[]'))
   const [tasks, setTasks] = useState(() => JSON.parse(localStorage.getItem('fulo_tasks') || '[]'))
   const [projName, setProjName] = useState('')
   const [taskText, setTaskText] = useState('')
   const [taskWhen, setTaskWhen] = useState('')
   const [studyQ, setStudyQ] = useState('')
-  const [studyOut, setStudyOut] = useState('')
   const [canvas, setCanvas] = useState(() => localStorage.getItem('fulo_canvas') || '')
   const [activeProject, setActiveProject] = useState(null)
 
@@ -30,7 +29,10 @@ export default function ExplorePage({ tab = 'projects', onRequireAuth, toast }) 
   }
   const study = () => {
     if (!studyQ.trim()) return
-    setStudyOut(`Study plan for “${studyQ}”\n\n1. Key ideas — the 3 most important points, in plain words.\n2. Quick quiz — try answering these from memory:\n   • What is it, in one sentence?\n   • Give one real example.\n   • What is the most common mistake?\n3. Flashcards — make one card per idea above.\n\nTip: ask Fulo.AI to quiz you on this topic in chat.`)
+    if (!onRequireAuth()) return
+    // A study plan is a real chat answer in study mode — not a canned
+    // template. It opens a new chat and asks Fulo.AI for the plan.
+    onStartStudy && onStartStudy(studyQ.trim())
   }
   const gpts = [
     { name: 'Rust Restoration Guide', desc: 'Step-by-step restoration plans for rusty cars, tools and machines.' },
@@ -58,7 +60,6 @@ export default function ExplorePage({ tab = 'projects', onRequireAuth, toast }) 
       <p style={{ color: 'var(--muted)' }}>Learn any topic with a plan, quiz questions and flashcards.</p>
       <input style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 10 }} placeholder="What do you want to study?" value={studyQ} onChange={e => setStudyQ(e.target.value)} />
       <button className="btn dark" style={{ marginTop: 10 }} onClick={study}>Make a study plan</button>
-      {studyOut && <div className="card" style={{ whiteSpace: 'pre-wrap', marginTop: 14 }}>{studyOut}</div>}
     </div>
   )
   if (tab === 'canvas') return (
@@ -71,9 +72,9 @@ export default function ExplorePage({ tab = 'projects', onRequireAuth, toast }) 
   if (tab === 'explore') return (
     <div className="center"><h1 className="page-head">Explore</h1>
       <h2>Custom GPTs</h2>
-      {gpts.map(g => <div key={g.name} className="card"><b>{g.name}</b><p style={{ color: 'var(--muted)', margin: '4px 0 0' }}>{g.desc}</p></div>)}
+      {gpts.map(g => <button key={g.name} className="card" style={{ display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer' }} onClick={() => { if (!onRequireAuth()) return; onStartChat && onStartChat(`I want to use ${g.name} — ${g.desc}`) }}><b>{g.name}</b><p style={{ color: 'var(--muted)', margin: '4px 0 0' }}>{g.desc}</p></button>)}
       <h2>Skills</h2>
-      {skills.map(s => <div key={s.name} className="card"><b>{s.name}</b><p style={{ color: 'var(--muted)', margin: '4px 0 0' }}>{s.desc}</p></div>)}
+      {skills.map(s => <button key={s.name} className="card" style={{ display: 'block', width: '100%', textAlign: 'left', cursor: 'pointer' }} onClick={() => { if (!onRequireAuth()) return; onStartChat && onStartChat(`Use the ${s.name} skill: ${s.desc}`) }}><b>{s.name}</b><p style={{ color: 'var(--muted)', margin: '4px 0 0' }}>{s.desc}</p></button>)}
     </div>
   )
   // default: projects

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import Sidebar from './components/Sidebar.jsx'
 import Composer from './components/Composer.jsx'
 import MessageList from './components/MessageList.jsx'
@@ -23,7 +23,25 @@ export default function App() {
   const [user, setUser] = useState(() => load('fulo_user', null))
   const [view, setView] = useState('chat') // chat|images|plugins|research|video|projects|tasks|study|canvas|explore|settings|help|search|voice
   const [authOpen, setAuthOpen] = useState(false)
-  const [sidebarOpen, setSidebarOpen] = useState(true)
+  // ChatGPT's mobile sidebar starts closed (you tap the menu button to
+  // open it) — on a phone the drawer must not cover the home screen on load.
+  const [sidebarOpen, setSidebarOpen] = useState(() => (typeof window === 'undefined' ? true : window.innerWidth > 860))
+  const [thinkMode, setThinkMode] = useState(false)
+  // Local chat id -> server conversation id. The server is the source of
+  // truth for history: without this, every send created a brand-new server
+  // conversation and the model never saw earlier turns. Persisted so a
+  // reload keeps the link between a local chat and its server history.
+  const serverIdsRef = useRef(load('fulo_server_ids', {}))
+  const saveServerId = (localId, serverId) => {
+    if (!serverId || serverIdsRef.current[localId] === serverId) return
+    serverIdsRef.current = { ...serverIdsRef.current, [localId]: serverId }
+    save('fulo_server_ids', serverIdsRef.current)
+  }
+  const forgetServerId = (localId) => {
+    const { [localId]: _drop, ...rest } = serverIdsRef.current
+    serverIdsRef.current = rest
+    save('fulo_server_ids', rest)
+  }
   // Chats are deduped on load: at most one empty welcome chat survives.
   const [chats, setChats] = useState(() => dedupeWelcomeChats(load('fulo_chats', [])))
   // Never auto-open the welcome conversation as the default view: a fresh
@@ -85,14 +103,15 @@ export default function App() {
 
   // Returns the final assistant reply text (so Voice mode can read it
   // aloud). `extra.onToken` receives streamed tokens live, in addition to
-  // the tokens rendered in the chat.
+  // the tokens rendered in the chat. `extra.newChat` forces a fresh chat;
+  // `extra.mode` picks a reply mode (study/think) for this message.
   const send = async (text, extra = {}) => {
     if (!requireAuth()) return ''
     if (sending) return ''
     setSending(true)
     let finalReply = ''
     let chatId = activeChatId
-    let chat = activeChat
+    let chat = extra.newChat ? null : activeChat
     if (!chat) {
       chat = { id: uid(), title: text.slice(0, 40), messages: [], createdAt: Date.now() }
       setChats(cs => [chat, ...cs]); setActiveChatId(chat.id); chatId = chat.id
@@ -105,39 +124,64 @@ export default function App() {
     // The assistant message appears immediately — empty + streaming — so
     // the user sees a typing indicator at once instead of a blank screen,
     // and tokens append live as they arrive, like ChatGPT.
-    const asstIdx = messages.length + 1
+    // NOTE: index from `chat.messages` (not the `messages` closure) — when
+    // a fresh chat was just created, `messages` still holds the previous
+    // chat's list and the index would point past the new chat's messages.
+    const asstIdx = chat.messages.length + 1
     update(c => ({ ...c, messages: [...c.messages, { role: 'assistant', content: '', streaming: true }] }))
     const appendToken = (t) => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, content: m.content + t } : m) }))
     const finishAsst = (content, sources) => { finalReply = content; update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { role: 'assistant', content, sources: sources || [] } : m) })) }
     const stopStreaming = () => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, streaming: false } : m) }))
+    // Send the server conversation id when this local chat already has
+    // one, so the model sees the earlier turns (multi-turn memory, like
+    // ChatGPT). Temporary chats never send one — nothing is saved there.
+    const mode = extra.mode || (thinkMode ? 'think' : null)
+    const sendOpts = { temporary: tempChat }
+    if (mode) sendOpts.mode = mode
+    if (!tempChat && serverIdsRef.current[chatId]) sendOpts.conversationId = serverIdsRef.current[chatId]
+    const serverErrorText = (e) => (e && e.data && typeof e.data.message === 'string' ? e.data.message : '')
     let gotToken = false
     try {
-      const data = await api.sendMessageStream(chatId, text, { temporary: tempChat }, {
+      const data = await api.sendMessageStream(chatId, text, sendOpts, {
         onToken: (t) => { gotToken = true; appendToken(t); extra.onToken && extra.onToken(t) },
         onWake: (w) => setWaking(w),
+        onMeta: (m) => { if (m && m.conversationId) saveServerId(chatId, m.conversationId) },
       })
+      if (data.conversationId) saveServerId(chatId, data.conversationId)
       finishAsst(data.reply || '', data.sources)
     } catch (e) {
       if (!gotToken && !(e && e.streamed)) {
         // Stream failed before the first token — fall back to the plain
         // non-stream route once (protects against a stale/old deploy).
         try {
-          const data = await api.sendMessage(chatId, text, { temporary: tempChat }, (w) => setWaking(w))
+          const data = await api.sendMessage(chatId, text, sendOpts, (w) => setWaking(w))
+          if (data.conversationId) saveServerId(chatId, data.conversationId)
           finishAsst(data.reply || data.message || offlineReply(), data.sources)
         } catch (e2) {
-          // Show the server's honest error when it gave one (e.g. the AI
-          // model is busy); only the generic "couldn't reach the server"
-          // when the request never reached the server at all.
-          const serverMsg = e2 && e2.data && typeof e2.data.message === 'string' ? e2.data.message : ''
-          finishAsst(serverMsg || offlineReply(), [])
+          if (e2 && e2.status === 404 && serverIdsRef.current[chatId]) {
+            // The server-side conversation is gone (deleted) — forget the
+            // stale id and retry once as a fresh chat instead of failing.
+            forgetServerId(chatId)
+            try {
+              const data = await api.sendMessage(chatId, text, { ...sendOpts, conversationId: undefined }, (w) => setWaking(w))
+              if (data.conversationId) saveServerId(chatId, data.conversationId)
+              finishAsst(data.reply || data.message || offlineReply(), data.sources)
+            } catch (e3) {
+              finishAsst(serverErrorText(e3) || offlineReply(), [])
+            }
+          } else {
+            // Show the server's honest error when it gave one (e.g. the AI
+            // model is busy); only the generic "couldn't reach the server"
+            // when the request never reached the server at all.
+            finishAsst(serverErrorText(e2) || offlineReply(), [])
+          }
         }
       } else if (e && e.streamed) {
         // Stream died mid-reply: keep the partial text already shown.
         stopStreaming()
         setToast('The reply stopped early — please send your message again to retry.')
       } else {
-        const serverMsg = e && e.data && typeof e.data.message === 'string' ? e.data.message : ''
-        finishAsst(serverMsg || offlineReply(), [])
+        finishAsst(serverErrorText(e) || offlineReply(), [])
       }
     } finally {
       setSearching(false); setWaking(false); setSending(false)
@@ -152,7 +196,14 @@ export default function App() {
     if (id === 'task') return setView('tasks')
     if (id === 'study') return setView('study')
     if (id === 'canvas') return setView('canvas')
-    if (id === 'thinking') return setToast('Thinking mode on for your next message — Fulo.AI will take longer and reason more carefully.')
+    if (id === 'thinking') {
+      // Thinking mode is real, not a toast-only label: the next message
+      // goes out in 'think' mode and the model reasons longer.
+      const next = !thinkMode
+      setThinkMode(next)
+      setToast(next ? 'Thinking mode on — Fulo.AI will take longer and reason more carefully.' : 'Thinking mode off.')
+      return
+    }
     setToast(item?.label ? `${item.label} selected.` : '')
   }
   const filteredChats = chats.filter(c => (c.title || '').toLowerCase().includes(searchQ.toLowerCase()))
@@ -208,6 +259,7 @@ export default function App() {
                 <div className="suggestions">
                   <button className="sugg" onClick={() => { if (!requireAuth()) return; send('What can you do?') }}>What can you do?</button>
                 </div>
+                <p className="hero-foot">Fulo.AI is AI. By using it, you agree to our <a href="#terms">Terms</a> &amp; <a href="#privacy">Privacy Policy</a>. Chats may be reviewed and used to improve our AI models. <a href="#learn">Learn more</a></p>
               </div>
             ) : (
               <>
@@ -221,11 +273,11 @@ export default function App() {
           {view === 'plugins' && <PluginsPage onRequireAuth={requireAuth} toast={setToast} />}
           {view === 'research' && <DeepResearchPage user={user} onRequireAuth={requireAuth} onOpenAuth={openAuth} />}
           {view === 'video' && <VideoPage onRequireAuth={requireAuth} />}
-          {view === 'projects' && <ExplorePage tab="projects" onRequireAuth={requireAuth} toast={setToast} />}
-          {view === 'tasks' && <ExplorePage tab="tasks" onRequireAuth={requireAuth} toast={setToast} />}
-          {view === 'study' && <ExplorePage tab="study" onRequireAuth={requireAuth} toast={setToast} />}
-          {view === 'canvas' && <ExplorePage tab="canvas" onRequireAuth={requireAuth} toast={setToast} />}
-          {view === 'explore' && <ExplorePage tab="explore" onRequireAuth={requireAuth} toast={setToast} />}
+          {view === 'projects' && <ExplorePage tab="projects" onRequireAuth={requireAuth} toast={setToast} onStartChat={(t) => { setView('chat'); send(t, { newChat: true }) }} onStartStudy={(q) => { setView('chat'); send(q, { newChat: true, mode: 'study' }) }} />}
+          {view === 'tasks' && <ExplorePage tab="tasks" onRequireAuth={requireAuth} toast={setToast} onStartChat={(t) => { setView('chat'); send(t, { newChat: true }) }} onStartStudy={(q) => { setView('chat'); send(q, { newChat: true, mode: 'study' }) }} />}
+          {view === 'study' && <ExplorePage tab="study" onRequireAuth={requireAuth} toast={setToast} onStartChat={(t) => { setView('chat'); send(t, { newChat: true }) }} onStartStudy={(q) => { setView('chat'); send(q, { newChat: true, mode: 'study' }) }} />}
+          {view === 'canvas' && <ExplorePage tab="canvas" onRequireAuth={requireAuth} toast={setToast} onStartChat={(t) => { setView('chat'); send(t, { newChat: true }) }} onStartStudy={(q) => { setView('chat'); send(q, { newChat: true, mode: 'study' }) }} />}
+          {view === 'explore' && <ExplorePage tab="explore" onRequireAuth={requireAuth} toast={setToast} onStartChat={(t) => { setView('chat'); send(t, { newChat: true }) }} onStartStudy={(q) => { setView('chat'); send(q, { newChat: true, mode: 'study' }) }} />}
           {view === 'settings' && (user ? <SettingsPage user={user} setUser={(u) => { setUser(u); save('fulo_user', u) }} toast={setToast} onLogout={logout} />
             : <div className="center"><h1 className="page-head">Settings</h1><p>Please sign up first to chat with Fulo.AI — and to change settings.</p><button className="btn dark" onClick={openAuth}>Log in or sign up</button></div>)}
           {PLANS_ENABLED && view === 'plans' && <div className="center"><h1 className="page-head">Plans and pricing</h1><div className="card"><b>Free</b><p>Everything in Fulo.AI is free for now — unlimited chat, images, research and more. There are no paid plans yet.</p></div></div>}

@@ -22,7 +22,7 @@ export default function SettingsPage({ user, setUser, toast, onLogout }) {
   }
   const exportData = async () => {
     try { const d = await api.exportData(); const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'fulo-data.json'; a.click(); toast('Your data export has downloaded.') }
-    catch { toast('Export needs the backend connected.') }
+    catch { toast('Export failed. Please try again.') }
   }
   const deleteAccount = async () => {
     if (!window.confirm('Delete your Fulo.AI account and all your chats? This cannot be undone.')) return

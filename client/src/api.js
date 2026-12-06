@@ -191,6 +191,7 @@ export const api = {
   sendMessage: (chatId, message, opts = {}, onWake) => {
     const body = { message }
     if (opts.mode) body.mode = opts.mode
+    if (opts.conversationId) body.conversationId = opts.conversationId
     if (opts.temporary) return reqWake('/conversations/new/temp', { method: 'POST', body, auth: true }, onWake)
     return reqWake('/chat', { method: 'POST', body, auth: true }, onWake)
   },
@@ -199,6 +200,7 @@ export const api = {
   sendMessageStream: (chatId, message, opts = {}, cbs = {}) => {
     const body = { message }
     if (opts.mode) body.mode = opts.mode
+    if (opts.conversationId) body.conversationId = opts.conversationId
     if (opts.temporary) body.temporary = true
     return streamChat(body, cbs)
   },

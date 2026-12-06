@@ -34,7 +34,7 @@ export default function PluginsPage({ onRequireAuth, toast }) {
       {shown.map(p => (
         <div key={p.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
           <div><b>{p.name}</b> <span style={{ color: 'var(--muted)', fontSize: 13 }}>· {p.category}</span><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>{p.desc}</p></div>
-          <button className="btn" onClick={() => toggle(p)}>{p.installed ? 'Installed ✓' : 'Install'}</button>
+          <button className="btn" onClick={() => toggle(p)}>{p.installed ? (<span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>Installed</span>) : 'Install'}</button>
         </div>
       ))}
       {shown.length === 0 && <p style={{ color: 'var(--muted)' }}>No plugins match that search.</p>}

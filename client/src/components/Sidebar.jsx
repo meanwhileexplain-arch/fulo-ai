@@ -19,7 +19,7 @@ const ICONS = {
   plugins: <I d="M9 3v3H6a2 2 0 0 0-2 2v3H2v2h2v3a2 2 0 0 0 2 2h3v3h2v-3h3a2 2 0 0 0 2-2v-3h2v-2h-2V8a2 2 0 0 0-2-2h-3V3H9z" />,
   plans: <I d="M12 20V10m0 0l-4 4m4-4l4 4M5 4h14" />,
   help: <I d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm0-13a2.5 2.5 0 0 1 2.4 3.2c-.3 1.2-1.4 1.8-2.4 2.3v.5m0 2.5v.5" />,
-  research: <I d="M9 3h6M10 3v5.5L4.5 18a2 2 0 0 0 1.8 3h11.4a2 2 0 0 0 1.8-3L14 8.5V3M7.5 14h9" />,
+  research: <I d="M3 21l9-9M12 12l2.5-2.5M14.5 9.5L17 7M17 7l2.5-2.5M8 16l-3 6M8 16l5.5 3.5" />,
   settings: <I d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.5-3l1.8-1.4-1.8-3.1-2.1.8a7 7 0 0 0-1.7-1L15.3 5h-3.6l-.4 2.3a7 7 0 0 0-1.7 1l-2.1-.8-1.8 3.1L7.5 12l-1.8 1.4 1.8 3.1 2.1-.8a7 7 0 0 0 1.7 1l.4 2.3h3.6l.4-2.3a7 7 0 0 0 1.7-1l2.1.8 1.8-3.1L19.5 12z" />,
   video: <I d="M4 5h16v14H4z M10 9.5l5 2.5-5 2.5z" filled />,
   projects: <I d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />,
@@ -62,11 +62,17 @@ export default function Sidebar({ open, view, onNavigate, onCloseSidebar, chats,
         <div style={{ flex: 1 }} />
       </nav>
       {!user && (
-        <div className="login-panel">
-          <b style={{ fontSize: 14 }}>Get responses tailored to you</b>
-          <p>Log in to get answers based on saved chats, plus create images and upload files.</p>
-          <button className="btn panel" onClick={onLogin}>Log in</button>
-        </div>
+        <>
+          <div className="login-panel">
+            <b style={{ fontSize: 14 }}>Get responses tailored to you</b>
+            <p>Log in to get answers based on saved chats, plus create images and upload files.</p>
+            <button className="btn panel" onClick={onLogin}>Log in</button>
+          </div>
+          <div className="side-bottom">
+            <button className="chat-fab" onClick={onNewChat}><span className="ico">{ICONS.pencil}</span>Chat</button>
+            <button className="gear-btn" title="Settings" aria-label="Settings" onClick={() => onNavigate('settings')}>{ICONS.settings}</button>
+          </div>
+        </>
       )}
       {user && <div className="login-panel"><b style={{ fontSize: 14 }}>{user.name || user.email}</b><p>{user.email}</p></div>}
     </aside>

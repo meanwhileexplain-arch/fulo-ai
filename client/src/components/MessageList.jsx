@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import Markdown from './Markdown.jsx'
 import { speechSupported, speakText, stripMarkdownForSpeech } from '../speech.js'
 
 // ChatGPT-style action row: small icon-only buttons (copy, share,
@@ -61,7 +62,7 @@ export default function MessageList({ messages, searching }) {
           {m.streaming && !m.content ? (
             <div className="typing-dots" aria-label="Fulo.AI is typing"><span /><span /><span /></div>
           ) : (
-            <div className="body">{m.content}{m.streaming && <span className="stream-cursor" />}</div>
+            <div className="body"><Markdown text={m.content} />{m.streaming && <span className="stream-cursor" />}</div>
           )}
           {m.imageUrl && <img src={m.imageUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12, marginTop: 10 }} />}
           {!m.streaming && <MessageActions msg={m} onShare={() => setShareFor(shareFor === i ? null : i)} />}

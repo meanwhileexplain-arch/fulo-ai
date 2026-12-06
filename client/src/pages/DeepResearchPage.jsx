@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import Markdown from '../components/Markdown.jsx'
 import { api } from '../api.js'
 
 export default function DeepResearchPage({ user, onRequireAuth, onOpenAuth }) {
@@ -10,7 +11,7 @@ export default function DeepResearchPage({ user, onRequireAuth, onOpenAuth }) {
     if (!onRequireAuth()) return
     setBusy(true); setReport(null)
     try { const d = await api.deepResearch(q); setReport(d.report || d) }
-    catch { setReport({ error: 'Deep research needs the backend connected. In the full build it runs multi-step research, compares sources and saves a cited report you can revisit.' }) }
+    catch { setReport({ error: 'Deep research failed. Please try again.' }) }
     finally { setBusy(false) }
   }
   return (
@@ -26,7 +27,7 @@ export default function DeepResearchPage({ user, onRequireAuth, onOpenAuth }) {
         </>}
       </div>
       {busy && <p className="searching">Searching the web… comparing sources…</p>}
-      {report && <div className="card" style={{ whiteSpace: 'pre-wrap' }}>{report.error || report.text || JSON.stringify(report, null, 2)}</div>}
+      {report && <div className="card">{report.error ? <p style={{ margin: 0 }}>{report.error}</p> : <div style={{ fontSize: 15, lineHeight: 1.7 }}><Markdown text={report.text || (typeof report === 'string' ? report : JSON.stringify(report, null, 2))} /></div>}</div>}
     </div>
   )
 }

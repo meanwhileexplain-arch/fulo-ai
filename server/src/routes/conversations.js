@@ -135,7 +135,14 @@ router.post('/:id/temp', async (req, res, next) => {
     let sources = [];
     if (looksLikeNewsQuery(message)) sources = await searchWeb(message, 5);
 
-    const reply = await chatCompletion({ prompt: message, history: [] });
+    // Temp chats get the same ChatGPT-style reply instruction as normal
+    // chats (short for greetings, structured for long answers, user's
+    // language) — they only skip saving, not the reply style.
+    const reply = await chatCompletion({
+      prompt: message,
+      history: [],
+      systemInstruction: 'You are Fulo.AI, a helpful AI assistant like ChatGPT. Answer like ChatGPT: lead with the direct answer first, then add detail only if needed. Match the reply length to the question — a greeting or a simple question gets 1–2 short lines, never a paragraph. For longer answers, use short paragraphs, **bold** key terms, and bullet or numbered lists instead of one long block of text, with a blank line between sections. Write in a natural, conversational tone. Always reply in the user\'s language: Hinglish questions get Hinglish replies, English gets English, and so on. Never pad with filler, never repeat the question, and never add a long closing paragraph the user did not ask for.',
+    });
     console.log(`[chat] temp reply user=${req.user.id} ${Date.now() - started}ms replyLen=${reply.length}`);
     // Deliberately NOT saving anything to the database here.
     res.json({ reply, sources, temp: true, saved: false });
