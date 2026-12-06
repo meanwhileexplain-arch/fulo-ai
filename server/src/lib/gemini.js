@@ -78,6 +78,12 @@ function extractInlineImage(data) {
 }
 
 // Plain chat completion. `history` is [{role:'user'|'model', text}] (optional).
+// If the primary model is overloaded (HTTP 503 "high demand") or fails,
+// fall back to other models before giving up honestly — retrying the same
+// overloaded model twice does not help. The lite model is the least likely
+// to be overloaded; Pro is the last resort.
+const CHAT_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-pro'];
+
 async function chatCompletion({ prompt, systemInstruction, history = [], model }) {
   const useModel = model || config.gemini.chatModel;
   const contents = [
@@ -87,18 +93,20 @@ async function chatCompletion({ prompt, systemInstruction, history = [], model }
   const body = { contents };
   if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
 
-  try {
-    const data = await callGemini(useModel, body);
-    return extractText(data);
-  } catch (err) {
-    // Fallback: if the configured model name is wrong/unavailable, try the
-    // plain flash model once before giving up honestly.
-    if (useModel !== 'gemini-flash-latest' && err.status === 502) {
-      const data = await callGemini('gemini-flash-latest', body);
+  const models = [useModel, ...CHAT_FALLBACK_MODELS.filter((m) => m !== useModel)];
+  let lastErr = null;
+  for (const m of models) {
+    try {
+      const data = await callGemini(m, body);
+      if (m !== useModel) console.log(`[gemini] chat answered via fallback model ${m} (primary ${useModel} failed)`);
       return extractText(data);
+    } catch (err) {
+      if (err.code === 'GEMINI_NOT_CONFIGURED') throw err;
+      lastErr = err;
+      console.error(`[gemini] chat model ${m} failed: ${err.code || ''} ${err.message}`);
     }
-    throw err;
   }
+  throw lastErr;
 }
 
 // Image generation: returns { mimeType, base64 } or throws an honest error.

@@ -95,8 +95,11 @@ export default function App() {
       update(c => ({ ...c, messages: [...c.messages, reply] }))
     } catch (e) {
       setSearching(false); setWaking(false)
-      // The server could not be reached — say so honestly, never fake a reply.
-      const reply = { role: 'assistant', content: offlineReply() }
+      // Show the server's honest error when it gave one (e.g. the AI model
+      // is busy); only the generic "couldn't reach the server" when the
+      // request never reached the server at all. Never fake a reply.
+      const serverMsg = e && e.data && typeof e.data.message === 'string' ? e.data.message : ''
+      const reply = { role: 'assistant', content: serverMsg || offlineReply() }
       update(c => ({ ...c, messages: [...c.messages, reply] }))
     }
   }

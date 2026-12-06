@@ -114,6 +114,14 @@ router.post('/', async (req, res, next) => {
         message: 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).',
       });
     }
+    if (err.code === 'GEMINI_ERROR') {
+      // The AI model itself failed (e.g. overloaded) — say so honestly
+      // instead of the generic "couldn't reach the server".
+      return res.status(503).json({
+        error: 'ai_busy',
+        message: "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment.",
+      });
+    }
     next(err);
   }
 });
