@@ -131,15 +131,23 @@ router.post('/signup', async (req, res, next) => {
       );
       const user = created.rows[0];
 
-      // Seed the first conversation with the auto welcome message from Fulo.AI.
-      const conv = await client.query(
-        "INSERT INTO conversations (user_id, title) VALUES ($1, 'Welcome to Fulo.AI') RETURNING id",
+      // Seed the first conversation with the auto welcome message from
+      // Fulo.AI — but only if this user has no conversations at all, so
+      // the welcome can never be created twice (idempotent).
+      const existingConvs = await client.query(
+        'SELECT id FROM conversations WHERE user_id = $1 LIMIT 1',
         [user.id]
       );
-      await client.query(
-        "INSERT INTO messages (conversation_id, role, content) VALUES ($1, 'assistant', $2)",
-        [conv.rows[0].id, WELCOME_MESSAGE]
-      );
+      if (!existingConvs.rows.length) {
+        const conv = await client.query(
+          "INSERT INTO conversations (user_id, title) VALUES ($1, 'Welcome to Fulo.AI') RETURNING id",
+          [user.id]
+        );
+        await client.query(
+          "INSERT INTO messages (conversation_id, role, content) VALUES ($1, 'assistant', $2)",
+          [conv.rows[0].id, WELCOME_MESSAGE]
+        );
+      }
 
       await client.query('DELETE FROM otps WHERE email = $1', [email]);
       await client.query('COMMIT');

@@ -4,6 +4,7 @@
 // that could silently lose data.
 const { Pool } = require('pg');
 const config = require('./config');
+const { WELCOME_MESSAGE } = require('./lib/helpers');
 
 let pool = null;
 
@@ -125,6 +126,41 @@ async function initDb() {
     );
   `);
   console.log('[db] schema ready');
+
+  // Self-healing cleanup, safe to run on every boot (idempotent): if a user
+  // somehow ended up with more than one empty "Welcome to Fulo.AI" chat —
+  // no user message in it — keep the oldest and remove the extras, and
+  // refresh the kept one's text to the current welcome message. Chats with
+  // a user message are real conversations and are never touched.
+  try {
+    const removed = await db.query(`
+      DELETE FROM conversations
+      WHERE id IN (
+        SELECT id FROM (
+          SELECT c.id,
+                 ROW_NUMBER() OVER (PARTITION BY c.user_id ORDER BY c.created_at ASC, c.id ASC) AS rn
+          FROM conversations c
+          WHERE c.title = 'Welcome to Fulo.AI'
+            AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.role = 'user')
+        ) ranked
+        WHERE rn > 1
+      )`);
+    if (removed.rowCount) console.log(`[db] removed ${removed.rowCount} duplicate empty welcome chat(s)`);
+    const refreshed = await db.query(`
+      UPDATE messages m
+      SET content = $1
+      FROM conversations c
+      WHERE m.conversation_id = c.id
+        AND c.title = 'Welcome to Fulo.AI'
+        AND m.role = 'assistant'
+        AND m.content <> $1
+        AND NOT EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = c.id AND x.role = 'user')
+        AND (SELECT COUNT(*) FROM messages y WHERE y.conversation_id = c.id) = 1`,
+      [WELCOME_MESSAGE]);
+    if (refreshed.rowCount) console.log(`[db] refreshed ${refreshed.rowCount} welcome message(s) to the current wording`);
+  } catch (err) {
+    console.error('[db] welcome-chat cleanup skipped:', err.message);
+  }
 }
 
 module.exports = { getPool, initDb };

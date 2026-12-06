@@ -11,7 +11,7 @@ import ExplorePage from './pages/ExplorePage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import { Logo, LogoMark } from './components/Logo.jsx'
 import { api, setToken, wakeUp } from './api.js'
-import { load, save, uid, offlineReply, WELCOME_MESSAGE } from './store.js'
+import { load, save, uid, offlineReply, WELCOME_MESSAGE, WELCOME_TITLE, isWelcomeOnlyChat, dedupeWelcomeChats } from './store.js'
 
 // Plans are hidden for now — the app is free and unlimited. The user will
 // add plans back in 10–15 days: flip this one flag to true and the plans UI
@@ -23,8 +23,18 @@ export default function App() {
   const [view, setView] = useState('chat') // chat|images|plugins|research|video|projects|tasks|study|canvas|explore|settings|help|search|voice
   const [authOpen, setAuthOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [chats, setChats] = useState(() => load('fulo_chats', []))
-  const [activeChatId, setActiveChatId] = useState(() => load('fulo_active_chat', null))
+  // Chats are deduped on load: at most one empty welcome chat survives.
+  const [chats, setChats] = useState(() => dedupeWelcomeChats(load('fulo_chats', [])))
+  // Never auto-open the welcome conversation as the default view: a fresh
+  // login or reload lands on the empty "Where should we begin?" screen,
+  // like ChatGPT. The welcome chat stays in the sidebar history and opens
+  // only when the user taps it.
+  const [activeChatId, setActiveChatId] = useState(() => {
+    const id = load('fulo_active_chat', null)
+    if (!id) return null
+    const chat = dedupeWelcomeChats(load('fulo_chats', [])).find(c => c.id === id)
+    return chat && isWelcomeOnlyChat(chat) ? null : id
+  })
   const [searching, setSearching] = useState(false)
   const [waking, setWaking] = useState(false)
   const [sending, setSending] = useState(false)
@@ -57,8 +67,16 @@ export default function App() {
   const handleAuthDone = ({ user: u, welcome }) => {
     setUser(u); save('fulo_user', u); setAuthOpen(false)
     if (welcome) {
-      const chat = { id: uid(), title: 'Welcome to Fulo.AI', messages: [{ ...WELCOME_MESSAGE }], createdAt: Date.now() }
-      setChats(cs => [chat, ...cs]); setActiveChatId(chat.id); setView('chat')
+      // The welcome message lives exactly once: only in the first chat
+      // created at signup. Never create a second copy, and never auto-open
+      // it — the user lands on a fresh empty chat screen, like ChatGPT.
+      setChats(cs => {
+        const next = dedupeWelcomeChats(cs)
+        if (next.some(isWelcomeOnlyChat)) return next
+        const chat = { id: uid(), title: WELCOME_TITLE, messages: [{ ...WELCOME_MESSAGE }], createdAt: Date.now() }
+        return [chat, ...next]
+      })
+      setActiveChatId(null)
     }
     setToast(`Welcome to Fulo.AI, ${u.name || ''}!`.trim())
   }

@@ -14,15 +14,16 @@ function publicUser(user) {
 
 // The auto welcome message created in the user's first conversation on signup.
 // Wording is fixed by the product spec — Fulo.AI was made/deployed by
-// ꜱᴀʜɪʟ~ᴋʜᴀɴ, Instagram @is4hiil.
+// ꜱᴀʜɪʟ~ᴋʜᴀɴ, Instagram @is4hiil. Keep this text identical to the client
+// copy in client/src/store.js.
 const WELCOME_MESSAGE = [
-  'Welcome to Fulo.AI! 👋',
+  'Hey, welcome to Fulo.AI! ✨👋',
   '',
-  'I\'m Fulo.AI, your AI assistant — ask me anything, brainstorm ideas, get help with studies, create images, or just chat. I\'m here whenever you need me, day or night.',
+  'I\'m Fulo.AI — your everyday AI buddy. 💬 Ask me anything, brainstorm ideas, write, plan, learn, or create images — I\'m here for you, day or night. 🌙',
   '',
-  'Fulo.AI was created and deployed by ꜱᴀʜɪʟ~ᴋʜᴀɴ — find him on Instagram @is4hiil.',
+  'Fulo.AI was made and deployed by ꜱᴀʜɪʟ~ᴋʜᴀɴ — find him on Instagram @is4hiil. 💙',
   '',
-  'Go ahead, say hello and start chatting like you would with ChatGPT. What would you like to do first?',
+  'Go on, say hello — what shall we do first? 🚀',
 ].join('\n');
 
 module.exports = { publicUser, WELCOME_MESSAGE };
