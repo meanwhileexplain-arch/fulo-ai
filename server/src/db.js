@@ -161,6 +161,35 @@ async function initDb() {
   } catch (err) {
     console.error('[db] welcome-chat cleanup skipped:', err.message);
   }
+  // Backfill on every boot (idempotent) — see backfillWelcomeChats below.
+  try {
+    await backfillWelcomeChats(db);
+  } catch (err) {
+    console.error('[db] welcome-chat backfill skipped:', err.message);
+  }
 }
 
-module.exports = { getPool, initDb };
+// Backfill: any user with no 'Welcome to Fulo.AI' conversation at all gets
+// one with the exact welcome message — so accounts created before seeding
+// existed (or whose welcome chat was lost) still get the welcome. Users who
+// already have one — empty or already chatted in — are never touched, and
+// no chat with a user message is ever created or changed here. Safe to run
+// on every boot; also exported so tests can run it directly.
+async function backfillWelcomeChats(db) {
+  const seeded = await db.query(`
+    INSERT INTO conversations (user_id, title)
+    SELECT u.id, 'Welcome to Fulo.AI' FROM users u
+    LEFT JOIN conversations c
+      ON c.user_id = u.id AND c.title = 'Welcome to Fulo.AI'
+    WHERE c.id IS NULL`);
+  if (seeded.rowCount) console.log(`[db] seeded ${seeded.rowCount} missing welcome chat(s)`);
+  const messaged = await db.query(`
+    INSERT INTO messages (conversation_id, role, content)
+    SELECT c.id, 'assistant', $1 FROM conversations c
+    LEFT JOIN messages m ON m.conversation_id = c.id
+    WHERE c.title = 'Welcome to Fulo.AI' AND m.id IS NULL`,
+    [WELCOME_MESSAGE]);
+  if (messaged.rowCount) console.log(`[db] added welcome message to ${messaged.rowCount} empty welcome chat(s)`);
+}
+
+module.exports = { getPool, initDb, backfillWelcomeChats };

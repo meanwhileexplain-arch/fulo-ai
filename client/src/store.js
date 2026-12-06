@@ -33,6 +33,37 @@ export function isWelcomeOnlyChat(chat) {
   return msgs.length > 0 && !msgs.some(m => m.role === 'user')
 }
 
+// "Welcome shown" is tracked PER USER id, never globally: more than one
+// account can be used in the same browser, and the welcome must open
+// exactly once for EACH account — on the first login after signup — and
+// never again, so later logins land on the fresh "Where should we begin?"
+// screen instead.
+export function welcomeShownKey(userId) { return `fulo_welcome_shown_${userId}` }
+export function hasSeenWelcome(userId) {
+  if (!userId) return false
+  try { return localStorage.getItem(welcomeShownKey(userId)) === '1' } catch { return false }
+}
+export function markWelcomeSeen(userId) {
+  if (!userId) return
+  try { localStorage.setItem(welcomeShownKey(userId), '1') } catch {}
+}
+
+export function findWelcomeOnlyChat(chats) {
+  return (Array.isArray(chats) ? chats : []).find(isWelcomeOnlyChat) || null
+}
+
+// Ensure the list has exactly one welcome-only chat, with the given
+// messages (the server copy when available, otherwise the local welcome
+// text). Returns { chats, welcome } — the merged list and the surviving
+// welcome chat. Never touches a chat that has a user message.
+export function ensureWelcomeChat(chats, messages) {
+  const list = dedupeWelcomeChats(chats)
+  const existing = findWelcomeOnlyChat(list)
+  if (existing) return { chats: list, welcome: existing }
+  const chat = { id: uid(), title: WELCOME_TITLE, messages: messages && messages.length ? messages : [{ ...WELCOME_MESSAGE }], createdAt: Date.now() }
+  return { chats: dedupeWelcomeChats([chat, ...list]), welcome: chat }
+}
+
 // Keep exactly one welcome-only chat — the oldest — and refresh its text to
 // the current welcome message; drop any extra copies. Real chats (anything
 // with a user message) are never touched. Safe to run on load and on signup.
