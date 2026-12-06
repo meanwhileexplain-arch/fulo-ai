@@ -35,6 +35,11 @@ function getPool() {
 // Create tables if they do not exist yet. Safe to run on every boot.
 async function initDb() {
   const db = getPool();
+  // The users/otps tables use CITEXT for case-insensitive emails. A fresh
+  // Neon database does not have the citext extension enabled, and without
+  // it the CREATE TABLE fails with 'type "citext" does not exist' — so
+  // enable it first (allowed on Neon's free tier).
+  await db.query('CREATE EXTENSION IF NOT EXISTS citext;');
   await db.query(`
     CREATE TABLE IF NOT EXISTS users (
       id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
