@@ -32,6 +32,7 @@ function titleFromMessage(text) {
 
 // POST /api/chat { conversationId?, message, mode? }
 router.post('/', async (req, res, next) => {
+  const started = Date.now();
   try {
     const message = String(req.body.message || '').trim();
     const mode = MODES[req.body.mode] ? req.body.mode : 'chat';
@@ -43,6 +44,7 @@ router.post('/', async (req, res, next) => {
     if (message.length > 20000) {
       return res.status(400).json({ error: 'message_too_long', message: 'Message is too long (max 20,000 characters).' });
     }
+    console.log(`[chat] request user=${req.user.id} mode=${mode} msgLen=${message.length} conv=${conversationId || 'new'}`);
 
     const db = getPool();
 
@@ -88,6 +90,7 @@ router.post('/', async (req, res, next) => {
       systemInstruction: MODES[mode].system,
       history,
     });
+    console.log(`[chat] reply user=${req.user.id} conv=${conversationId} mode=${mode} ${Date.now() - started}ms replyLen=${reply.length} sources=${sources.length}`);
 
     // Persist both messages.
     await db.query(
@@ -102,6 +105,9 @@ router.post('/', async (req, res, next) => {
 
     res.json({ conversationId, reply, sources, mode });
   } catch (err) {
+    // Log every chat failure with its duration so a future failure leaves
+    // a trace in the logs instead of silence.
+    console.error(`[chat] failed user=${req.user && req.user.id} mode=${req.body && req.body.mode ? req.body.mode : 'chat'} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
     if (err.code === 'GEMINI_NOT_CONFIGURED') {
       return res.status(503).json({
         error: 'ai_not_configured',

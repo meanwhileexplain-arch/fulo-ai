@@ -27,17 +27,17 @@ export default function PluginsPage({ onRequireAuth, toast }) {
   return (
     <div className="center">
       <h1 className="page-head">Plugins</h1>
-      <input className="field" style={{ width: '100%', padding: 12, border: '1px solid #d1d5db', borderRadius: 10 }} placeholder="Search plugins" value={q} onChange={e => setQ(e.target.value)} />
+      <input className="field" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 10 }} placeholder="Search plugins" value={q} onChange={e => setQ(e.target.value)} />
       <div style={{ display: 'flex', gap: 8, margin: '14px 0', flexWrap: 'wrap' }}>
-        {CATEGORIES.map(c => <button key={c} className="btn" style={cat === c ? { background: '#111', color: '#fff' } : {}} onClick={() => setCat(c)}>{c}</button>)}
+        {CATEGORIES.map(c => <button key={c} className="btn" style={cat === c ? { background: 'var(--btn-bg)', color: 'var(--btn-ink)' } : {}} onClick={() => setCat(c)}>{c}</button>)}
       </div>
       {shown.map(p => (
         <div key={p.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-          <div><b>{p.name}</b> <span style={{ color: '#6b7280', fontSize: 13 }}>· {p.category}</span><p style={{ margin: '4px 0 0', color: '#6b7280' }}>{p.desc}</p></div>
+          <div><b>{p.name}</b> <span style={{ color: 'var(--muted)', fontSize: 13 }}>· {p.category}</span><p style={{ margin: '4px 0 0', color: 'var(--muted)' }}>{p.desc}</p></div>
           <button className="btn" onClick={() => toggle(p)}>{p.installed ? 'Installed ✓' : 'Install'}</button>
         </div>
       ))}
-      {shown.length === 0 && <p style={{ color: '#6b7280' }}>No plugins match that search.</p>}
+      {shown.length === 0 && <p style={{ color: 'var(--muted)' }}>No plugins match that search.</p>}
     </div>
   )
 }

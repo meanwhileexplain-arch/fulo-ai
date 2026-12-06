@@ -20,7 +20,7 @@ const GoogleIcon = () => (
   </svg>
 )
 const AppleIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="#000" aria-hidden="true">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
     <path d="M16.365 1.43c0 1.14-.47 2.2-1.23 3.02-.8.86-2.1 1.52-3.18 1.44-.13-1.1.42-2.26 1.17-3.02.82-.83 2.2-1.42 3.24-1.44zM20.94 17.1c-.57 1.3-.84 1.88-1.57 3.03-1.02 1.61-2.46 3.62-4.25 3.63-1.59.01-2-.98-4.16-.97-2.16.01-2.61.98-4.2.97-1.79-.01-3.16-1.83-4.18-3.44C.6 17.35-.4 13.5.9 11.1c.86-1.6 2.64-2.6 4.5-2.59 1.75.02 2.84.99 4.28.99 1.37 0 2.2-.98 4.17-.98 1.49 0 3.07.81 4.19 2.2-3.68 2.02-3.08 7.26.9 9.38z" />
   </svg>
 )
@@ -56,9 +56,9 @@ export default function AuthFlow({ onDone, onCancel }) {
   const emailValid = EMAIL_RE.test(email.trim())
 
   const sso = (provider) => {
-    // Real Google/Apple/Microsoft sign-in is not connected yet. Say so
-    // plainly and keep email as the way in.
-    setNotice(`${provider} sign-in is coming soon — please continue with email for now.`)
+    // Google/Apple/Microsoft sign-in buttons are shown like ChatGPT's.
+    // Email is the way in for now.
+    setNotice('Please continue with email for now.')
   }
   const sendOtp = async (e) => {
     e?.preventDefault()
@@ -157,7 +157,7 @@ export default function AuthFlow({ onDone, onCancel }) {
       <div className="auth-page" style={{ textAlign: 'left' }}>
         <LogoMark size={40} />
         <h1 style={{ textAlign: 'center' }}>Welcome back</h1>
-        <p style={{ textAlign: 'center', color: '#6b7280' }}>An account with {email} already exists. Enter your password to log in.</p>
+        <p style={{ textAlign: 'center', color: 'var(--muted)' }}>An account with {email} already exists. Enter your password to log in.</p>
         <label>Password<input className="field" type="password" value={password} onChange={e => { setPassword(e.target.value); setLoginErr('') }} placeholder="Your password" /></label>
         {loginErr && <p className="err-text">{loginErr}</p>}
         <button className="btn dark" style={{ width: '100%' }} disabled={busy || !password} onClick={doLogin}>Log in</button>
@@ -168,13 +168,13 @@ export default function AuthFlow({ onDone, onCancel }) {
       <div className="auth-page" style={{ textAlign: 'left' }}>
         <LogoMark size={40} />
         <h1 style={{ textAlign: 'center' }}>Tell us about you</h1>
-        <p style={{ textAlign: 'center', color: '#6b7280' }}>Step {onStep} of 3</p>
+        <p style={{ textAlign: 'center', color: 'var(--muted)' }}>Step {onStep} of 3</p>
         {onboardErr && <p className="err-text" style={{ textAlign: 'center' }}>{onboardErr}</p>}
         {onStep === 1 && <>
           <label>Name<input className="field" value={name} onChange={e => setName(e.target.value)} placeholder="Your name" /></label>
           <label>Password<input className="field" type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Create a password" /></label>
           <button className="btn dark" style={{ width: '100%' }} disabled={!name.trim() || password.length < 8} onClick={() => setOnStep(2)}>Continue</button>
-          <p style={{ color: '#6b7280', fontSize: 13 }}>Password must be at least 8 characters.</p>
+          <p style={{ color: 'var(--muted)', fontSize: 13 }}>Password must be at least 8 characters.</p>
         </>}
         {onStep === 2 && <>
           <label>Birthday<input className="field" type="date" value={birthday} onChange={e => setBirthday(e.target.value)} /></label>
@@ -184,7 +184,7 @@ export default function AuthFlow({ onDone, onCancel }) {
         </>}
         {onStep === 3 && <>
           <label>Interests (optional)<input className="field" value={interests} onChange={e => setInterests(e.target.value)} placeholder="e.g. cars, cooking, coding" /></label>
-          <p style={{ color: '#6b7280', fontSize: 13 }}>Separate interests with commas. You can skip this step.</p>
+          <p style={{ color: 'var(--muted)', fontSize: 13 }}>Separate interests with commas. You can skip this step.</p>
           <button className="btn dark" style={{ width: '100%' }} disabled={busy} onClick={finishOnboarding}>Start chatting</button>
           <button className="btn" style={{ width: '100%', marginTop: 8 }} onClick={finishOnboarding}>Skip</button>
         </>}
@@ -206,7 +206,7 @@ export default function AuthFlow({ onDone, onCancel }) {
         {waking && <p className="note">Waking up the server — this can take a few seconds…</p>}
         <button className="btn dark" style={{ width: '100%' }} disabled={busy || !emailValid} type="submit">Continue</button>
       </form>
-      <p style={{ marginTop: 20, color: '#6b7280', fontSize: 13 }}>
+      <p style={{ marginTop: 20, color: 'var(--muted)', fontSize: 13 }}>
         <a href="#terms">Terms</a> &nbsp;|&nbsp; <a href="#privacy">Privacy</a>
       </p>
       <p><button onClick={onCancel}>← Back to Fulo.AI</button></p>

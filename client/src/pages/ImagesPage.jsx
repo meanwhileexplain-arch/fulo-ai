@@ -43,7 +43,7 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
       <h1 className="page-head">Images</h1>
       <div className="card">
         <b>Create an image</b>
-        <p style={{ color: '#6b7280' }}>Pick a style — it fills the composer with a preset prompt. Nothing is generated until you send it.</p>
+        <p style={{ color: 'var(--muted)' }}>Pick a style — it fills the composer with a preset prompt. Nothing is generated until you send it.</p>
         <div className="grid-4">
           {IMAGE_STYLES.map(s => (
             <button key={s.id} className="tile" onClick={() => { if (!onRequireAuth()) return; setPrompt(s.prompt); toast(`Style added: ${s.label}. Edit the prompt below, then send.`) }}>
@@ -56,15 +56,15 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
       </div>
       <div className="card">
         <b>Photo upload — same-face editing</b>
-        <p style={{ color: '#6b7280' }}>Upload a photo and describe the change. Fulo.AI keeps the same face — the person in the photo stays the same person.</p>
+        <p style={{ color: 'var(--muted)' }}>Upload a photo and describe the change. Fulo.AI keeps the same face — the person in the photo stays the same person.</p>
         <input type="file" accept="image/*" ref={fileRef} onChange={onFile} style={{ display: 'none' }} />
         <button className="btn" onClick={() => { if (!onRequireAuth()) return; fileRef.current.click() }}>Upload a photo</button>
-        {refImage && <div><img src={refImage} alt="Reference" style={{ maxWidth: 220, borderRadius: 12, marginTop: 12 }} /><p style={{ color: '#6b7280', fontSize: 13 }}>Reference photo attached — same face will be kept.</p></div>}
+        {refImage && <div><img src={refImage} alt="Reference" style={{ maxWidth: 220, borderRadius: 12, marginTop: 12 }} /><p style={{ color: 'var(--muted)', fontSize: 13 }}>Reference photo attached — same face will be kept.</p></div>}
       </div>
       {result?.imageUrl && <img src={result.imageUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12 }} />}
       {result?.error && <p className="note">{result.error}</p>}
       {busy && <p className="searching">Creating your image…</p>}
-      <Composer draftKey="fulo_draft_images" placeholder="Describe a new image" onSend={generate} onRequireAuth={onRequireAuth} onPick={(id) => { if (id === 'video') toast('Video generation is not connected yet — Fulo.AI will write a video plan instead.'); }} />
+      <Composer draftKey="fulo_draft_images" placeholder="Describe a new image" onSend={generate} onRequireAuth={onRequireAuth} onPick={(id) => { if (id === 'video') toast('Fulo.AI will write a video plan instead.'); }} />
     </div>
   )
 }

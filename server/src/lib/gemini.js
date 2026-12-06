@@ -2,9 +2,14 @@
 // Key comes only from GEMINI_API_KEY. If it is missing, every function throws
 // a clear "not configured" error and the route turns it into an honest
 // 503 — the server NEVER invents a fake canned "AI" reply.
+//
+// Reliability: Gemini's generateContent can be slow (it has timed out
+// before), so every call carries a 60s timeout and one retry on timeout or
+// a 5xx response before failing honestly.
 const config = require('../config');
 
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_TIMEOUT_MS = 60000;
 
 function notConfigured() {
   const err = new Error('Gemini is not configured yet (GEMINI_API_KEY is missing).');
@@ -13,22 +18,48 @@ function notConfigured() {
   return err;
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 async function callGemini(model, body) {
   if (!config.geminiConfigured) throw notConfigured();
   const url = `${API_BASE}/models/${model}:generateContent?key=${encodeURIComponent(config.gemini.apiKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data?.error?.message || `Gemini request failed (${res.status}).`);
-    err.status = res.status === 429 ? 429 : 502;
-    err.code = 'GEMINI_ERROR';
-    throw err;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const started = Date.now();
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) return data;
+      const retryable = res.status >= 500;
+      const err = new Error(data?.error?.message || `Gemini request failed (${res.status}).`);
+      err.status = res.status === 429 ? 429 : 502;
+      err.code = 'GEMINI_ERROR';
+      console.error(`[gemini] ${model} attempt ${attempt} failed after ${Date.now() - started}ms: HTTP ${res.status}`);
+      if (!retryable || attempt === 2) throw err;
+      lastErr = err;
+    } catch (err) {
+      // A GEMINI_ERROR thrown above already had its retry decided in the
+      // try block — never retry it again here.
+      if (err && err.code === 'GEMINI_ERROR') throw err;
+      // Network error or timeout (AbortError): retry once.
+      const isTimeout = err && (err.name === 'AbortError' || err.name === 'TimeoutError');
+      console.error(`[gemini] ${model} attempt ${attempt} ${isTimeout ? 'timed out' : 'failed'} after ${Date.now() - started}ms: ${err && err.message ? err.message : err}`);
+      if (attempt === 2) {
+        const wrapped = new Error(isTimeout ? 'Gemini request timed out.' : 'Gemini request failed.');
+        wrapped.status = 502;
+        wrapped.code = 'GEMINI_ERROR';
+        throw wrapped;
+      }
+      lastErr = err;
+    }
+    await sleep(1500);
   }
-  return data;
+  throw lastErr;
 }
 
 function extractText(data) {

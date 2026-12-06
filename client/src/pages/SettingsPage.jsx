@@ -47,16 +47,16 @@ export default function SettingsPage({ user, setUser, toast, onLogout }) {
           </>}
           {tab === 'personalization' && <>
             <h2>Personalization</h2>
-            <label>Nickname<input className="field" style={{ width: '100%', padding: 12, border: '1px solid #d1d5db', borderRadius: 10, margin: '6px 0' }} value={nickname} onChange={e => setNickname(e.target.value)} placeholder="What should Fulo.AI call you?" /></label>
-            <label>Custom instructions<textarea rows={4} style={{ width: '100%', padding: 12, border: '1px solid #d1d5db', borderRadius: 10, margin: '6px 0' }} value={instructions} onChange={e => setInstructions(e.target.value)} placeholder="How should Fulo.AI reply? e.g. keep answers short, explain simply…" /></label>
+            <label>Nickname<input className="field" style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 10, margin: '6px 0' }} value={nickname} onChange={e => setNickname(e.target.value)} placeholder="What should Fulo.AI call you?" /></label>
+            <label>Custom instructions<textarea rows={4} style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 10, margin: '6px 0' }} value={instructions} onChange={e => setInstructions(e.target.value)} placeholder="How should Fulo.AI reply? e.g. keep answers short, explain simply…" /></label>
             <div className="kv"><span>Memory</span><button className={`toggle ${memory ? 'on' : ''}`} aria-label="Toggle memory" onClick={() => setMemory(!memory)} /></div>
-            <p style={{ color: '#6b7280', fontSize: 13 }}>When Memory is on, Fulo.AI remembers what you tell it across chats. <button onClick={() => { setMemory(false); toast('Memory forgotten — Fulo.AI will not use past chats to personalise replies.') }}>Forget everything</button></p>
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>When Memory is on, Fulo.AI remembers what you tell it across chats. <button onClick={() => { setMemory(false); toast('Memory forgotten — Fulo.AI will not use past chats to personalise replies.') }}>Forget everything</button></p>
             <button className="btn dark" onClick={saveProfile}>Save</button>
           </>}
           {tab === 'privacy' && <>
             <h2>Privacy center</h2>
             <p>Your data is private to your account. It is never public, and it is never sold. Only you can see your chats.</p>
-            <div className="card"><b>What Fulo.AI stores</b><p style={{ color: '#6b7280' }}>Your account details, your chats, your images and your settings — only to run Fulo.AI for you.</p></div>
+            <div className="card"><b>What Fulo.AI stores</b><p style={{ color: 'var(--muted)' }}>Your account details, your chats, your images and your settings — only to run Fulo.AI for you.</p></div>
             <button className="btn" onClick={exportData}>Export Data</button>{' '}
             <button className="btn" style={{ color: '#dc2626', borderColor: '#dc2626' }} onClick={deleteAccount}>Delete Account</button>
           </>}
@@ -66,7 +66,7 @@ export default function SettingsPage({ user, setUser, toast, onLogout }) {
             <div className="kv"><span>Image generation</span><b>On</b></div>
             <div className="kv"><span>Deep research</span><b>On</b></div>
             <div className="kv"><span>Personalized replies</span><button className={`toggle ${personalized ? 'on' : ''}`} aria-label="Toggle personalization" onClick={() => { setPersonalized(!personalized); saveProfile() }} /></div>
-            <p style={{ color: '#6b7280', fontSize: 13 }}>Manage plugins from the Plugins page.</p>
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>Manage plugins from the Plugins page.</p>
           </>}
         </div>
       </div>

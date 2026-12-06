@@ -18,10 +18,10 @@ export default function DeepResearchPage({ user, onRequireAuth, onOpenAuth }) {
       <h1 className="page-head">Deep research</h1>
       <div className="card">
         <b>Turn questions into research</b>
-        <p style={{ color: '#6b7280' }}>Log in to run multi-step research, compare sources, and save cited reports to revisit later.</p>
+        <p style={{ color: 'var(--muted)' }}>Log in to run multi-step research, compare sources, and save cited reports to revisit later.</p>
         {!user && <button className="btn dark" onClick={onOpenAuth}>Log in to use Deep research</button>}
         {user && <>
-          <input style={{ width: '100%', padding: 12, border: '1px solid #d1d5db', borderRadius: 10 }} placeholder="What should Fulo.AI research?" value={q} onChange={e => setQ(e.target.value)} />
+          <input style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 10 }} placeholder="What should Fulo.AI research?" value={q} onChange={e => setQ(e.target.value)} />
           <button className="btn dark" style={{ marginTop: 10 }} disabled={!q.trim() || busy} onClick={run}>{busy ? 'Researching…' : 'Run research'}</button>
         </>}
       </div>

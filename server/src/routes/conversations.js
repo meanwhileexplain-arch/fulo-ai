@@ -69,6 +69,21 @@ router.delete('/:id', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// PUT /api/conversations/:id { title } — rename a conversation.
+router.put('/:id', async (req, res, next) => {
+  try {
+    const title = String(req.body.title || '').trim().slice(0, 120);
+    if (!title) return res.status(400).json({ error: 'empty_title', message: 'A title is required.' });
+    const db = getPool();
+    const { rows } = await db.query(
+      'UPDATE conversations SET title = $1, updated_at = now() WHERE id = $2 AND user_id = $3 RETURNING id, title, updated_at',
+      [title, req.params.id, req.user.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'not_found', message: 'Conversation not found.' });
+    res.json({ conversation: rows[0] });
+  } catch (err) { next(err); }
+});
+
 // POST /api/conversations/:id/branch { messageIndex? } — copy the conversation
 // (and its messages up to the given index) into a new conversation, so the
 // user can take a different direction from that point.
@@ -112,6 +127,7 @@ router.post('/:id/branch', async (req, res, next) => {
 // conversation id in the URL is only used to scope the request to the user
 // (any of their conversations, or "new" to skip lookup); history is not read.
 router.post('/:id/temp', async (req, res, next) => {
+  const started = Date.now();
   try {
     const message = String(req.body.message || '').trim();
     if (!message) return res.status(400).json({ error: 'empty_message', message: 'Please type a message.' });
@@ -120,9 +136,11 @@ router.post('/:id/temp', async (req, res, next) => {
     if (looksLikeNewsQuery(message)) sources = await searchWeb(message, 5);
 
     const reply = await chatCompletion({ prompt: message, history: [] });
+    console.log(`[chat] temp reply user=${req.user.id} ${Date.now() - started}ms replyLen=${reply.length}`);
     // Deliberately NOT saving anything to the database here.
     res.json({ reply, sources, temp: true, saved: false });
   } catch (err) {
+    console.error(`[chat] temp failed user=${req.user && req.user.id} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
     if (err.code === 'GEMINI_NOT_CONFIGURED') {
       return res.status(503).json({
         error: 'ai_not_configured',

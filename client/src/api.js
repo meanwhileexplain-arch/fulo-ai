@@ -57,9 +57,9 @@ async function req(path, { method = 'GET', body, auth = true } = {}) {
 
 // Same as req, but if the first attempt fails because the server cannot be
 // reached (or answers 5xx), wait for the instance to wake up and try once
-// more. Only used for the OTP calls, which are safe to retry. onWake, when
-// given, is called with true/false while the wake-up poll is running so the
-// UI can say so honestly.
+// more. Used for the OTP calls and for chat sends, which are safe to retry.
+// onWake, when given, is called with true/false while the wake-up poll is
+// running so the UI can say so honestly.
 async function reqWake(path, opts, onWake) {
   try {
     return await req(path, opts)
@@ -90,13 +90,23 @@ export const api = {
   updateProfile: (profile) => req('/user/profile', { method: 'POST', body: profile }),
   exportData: () => req('/user/export'),
   deleteAccount: () => req('/user/account', { method: 'DELETE' }),
-  // Chat
-  listChats: () => req('/chats'),
-  getChat: (id) => req(`/chats/${id}`),
-  sendMessage: (chatId, message, opts = {}) => req('/chats/message', { method: 'POST', body: { chatId, message, ...opts } }),
-  createChat: (title) => req('/chats', { method: 'POST', body: { title } }),
-  deleteChat: (id) => req(`/chats/${id}`, { method: 'DELETE' }),
-  renameChat: (id, title) => req(`/chats/${id}`, { method: 'PUT', body: { title } }),
+  // Chat — real server routes only. The chat backend lives at /api/chat
+  // (reply) and /api/conversations (list/read/create/delete/rename).
+  // sendMessage wakes a sleeping free-tier instance and retries once on
+  // network failure/timeout, like the OTP calls: a cold Render instance
+  // can take 50s+ to spin up, and the first chat attempt must not fail
+  // with "couldn't reach the server" for that reason.
+  listChats: async () => (await req('/conversations')).conversations || [],
+  getChat: (id) => req(`/conversations/${id}`),
+  sendMessage: (chatId, message, opts = {}, onWake) => {
+    const body = { message }
+    if (opts.mode) body.mode = opts.mode
+    if (opts.temporary) return reqWake('/conversations/new/temp', { method: 'POST', body, auth: true }, onWake)
+    return reqWake('/chat', { method: 'POST', body, auth: true }, onWake)
+  },
+  createChat: (title) => req('/conversations', { method: 'POST', body: { title } }),
+  deleteChat: (id) => req(`/conversations/${id}`, { method: 'DELETE' }),
+  renameChat: (id, title) => req(`/conversations/${id}`, { method: 'PUT', body: { title } }),
   // Images / plugins / projects / tasks / research / video
   generateImage: (prompt, style, referenceImage) => req('/images/generate', { method: 'POST', body: { prompt, style, referenceImage } }),
   listPlugins: () => req('/plugins'),

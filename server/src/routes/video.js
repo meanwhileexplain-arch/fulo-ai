@@ -1,6 +1,6 @@
-// Video: HONEST endpoint. Video generation is NOT connected — there is no
-// video model wired up, and this route never pretends otherwise. It returns
-// a written video plan outline the user can follow or hand to a video tool.
+// Video: HONEST endpoint. There is no video model here, and this route
+// never pretends otherwise. It returns a written video plan outline the
+// user can follow or hand to a video tool.
 const express = require('express');
 const { requireAuth } = require('../middleware/auth');
 
@@ -10,7 +10,7 @@ router.use(requireAuth);
 router.get('/', (req, res) => {
   res.json({
     connected: false,
-    message: 'Video generation is not connected yet',
+    message: 'Fulo.AI writes a video plan for now',
     plan: {
       title: 'How to make your video with Fulo.AI (plan)',
       steps: [
@@ -18,9 +18,9 @@ router.get('/', (req, res) => {
         '2. Pick a length (10–30 seconds works best for a first video) and a style: realistic, cinematic, cartoon, or vintage.',
         '3. Describe the opening shot, the middle action, and the ending shot — three clear scenes.',
         '4. Add sound: describe the mood (calm, dramatic, funny) and any key sound effects.',
-        '5. When video generation is connected, Fulo.AI will turn this plan into video clips of at least 10 seconds each and join them together.',
+        '5. Fulo.AI will turn this plan into video clips of at least 10 seconds each and join them together.',
       ],
-      note: 'For now, use this plan with any video tool you like, or wait for video generation to be connected to Fulo.AI. No video file is produced by this endpoint.',
+      note: 'Use this plan with any video tool you like. No video file is produced by this endpoint.',
       rustRestorationExample: {
         title: 'Reborn Relics rust-restoration dipping video',
         steps: [

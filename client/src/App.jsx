@@ -13,6 +13,11 @@ import { Logo, LogoMark } from './components/Logo.jsx'
 import { api, setToken, wakeUp } from './api.js'
 import { load, save, uid, offlineReply, WELCOME_MESSAGE } from './store.js'
 
+// Plans are hidden for now — the app is free and unlimited. The user will
+// add plans back in 10–15 days: flip this one flag to true and the plans UI
+// (sidebar item + Plans view) comes back. Nothing about plans was deleted.
+const PLANS_ENABLED = false
+
 const SUGGESTIONS = [
   { title: 'Write a caption', sub: 'for my restoration video' },
   { title: 'Plan my day', sub: 'make a simple schedule' },
@@ -27,12 +32,13 @@ const SURPRISES = [
 
 export default function App() {
   const [user, setUser] = useState(() => load('fulo_user', null))
-  const [view, setView] = useState('chat') // chat|images|plugins|research|video|projects|tasks|study|canvas|explore|settings|plans|help|search|voice
+  const [view, setView] = useState('chat') // chat|images|plugins|research|video|projects|tasks|study|canvas|explore|settings|help|search|voice
   const [authOpen, setAuthOpen] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [chats, setChats] = useState(() => load('fulo_chats', []))
   const [activeChatId, setActiveChatId] = useState(() => load('fulo_active_chat', null))
   const [searching, setSearching] = useState(false)
+  const [waking, setWaking] = useState(false)
   const [toast, setToast] = useState('')
   const [tempChat, setTempChat] = useState(false)
   const [tempPersonalized, setTempPersonalized] = useState(true)
@@ -83,12 +89,12 @@ export default function App() {
     const looksWeb = /news|today|weather|latest|happened|accident|current|price/i.test(text)
     if (looksWeb) setSearching(true)
     try {
-      const data = await api.sendMessage(chatId, text, { temporary: tempChat })
-      setSearching(false)
+      const data = await api.sendMessage(chatId, text, { temporary: tempChat }, (w) => setWaking(w))
+      setSearching(false); setWaking(false)
       const reply = { role: 'assistant', content: data.reply || data.message || offlineReply(), sources: data.sources || [] }
       update(c => ({ ...c, messages: [...c.messages, reply] }))
     } catch (e) {
-      setSearching(false)
+      setSearching(false); setWaking(false)
       // The server could not be reached — say so honestly, never fake a reply.
       const reply = { role: 'assistant', content: offlineReply() }
       update(c => ({ ...c, messages: [...c.messages, reply] }))
@@ -101,7 +107,6 @@ export default function App() {
     if (id === 'research') return setView('research')
     if (id === 'task') return setView('tasks')
     if (id === 'study') return setView('study')
-    if (id === 'platform') { setToast('Fulo.AI runs on Gemini. There is no OpenAI Platform account here.'); return }
     if (id === 'canvas') return setView('canvas')
     if (id === 'thinking') return setToast('Thinking mode on for your next message — Fulo.AI will take longer and reason more carefully.')
     setToast(item?.label ? `${item.label} selected.` : '')
@@ -117,24 +122,27 @@ export default function App() {
 
   return (
     <div className="app">
-      <Sidebar open={sidebarOpen} view={view} onCloseSidebar={() => setSidebarOpen(false)} onNavigate={(v) => { if (v === 'search') setView('search'); else if (v === 'help') setView('help'); else if (v === 'plans') setView('plans'); else setView(v) }}
-        chats={chats} activeChatId={activeChatId}
+      <Sidebar open={sidebarOpen} view={view} onCloseSidebar={() => setSidebarOpen(false)} onNavigate={(v) => { if (v === 'search') setView('search'); else if (v === 'help') setView('help'); else if (v === 'plans' && PLANS_ENABLED) setView('plans'); else setView(v) }}
+        chats={chats} activeChatId={activeChatId} showPlans={PLANS_ENABLED}
         onSelectChat={(id) => { setActiveChatId(id); setView('chat'); setTempChat(false) }}
         onNewChat={newChat} user={user} onLogin={openAuth} />
+      {sidebarOpen && <button className="sidebar-backdrop" aria-label="Close sidebar" onClick={() => setSidebarOpen(false)} />}
       <main className="main">
         <header className="topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <div className="top-left">
             {!sidebarOpen && <button className="icon-btn" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">☰</button>}
-            {view === 'chat' && <><button className="btn" style={{ border: 'none', fontSize: 17 }} onClick={newChat}>Fulo.AI</button>
-              <button className="icon-btn" title="Temporary Chat" onClick={() => { if (!requireAuth()) return; setTempChat(!tempChat); setActiveChatId(null) }}>🕐</button></>}
-            {view !== 'chat' && <Logo />}
+            {view === 'chat' && <button className="icon-btn" title="Temporary Chat" onClick={() => { if (!requireAuth()) return; setTempChat(!tempChat); setActiveChatId(null) }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+            </button>}
+          </div>
+          <div className="top-title">
+            {view === 'chat' ? <button style={{ fontSize: 17, fontWeight: 600 }} onClick={newChat}>Fulo.AI</button> : <Logo />}
           </div>
           <div className="auth-btns">
             {!user ? <>
               <button className="btn" onClick={openAuth}>Log in</button>
-              <button className="btn dark" onClick={openAuth}>Sign up for free</button>
             </> : <>
-              <span style={{ fontSize: 14, color: '#6b7280' }}>{user.name || user.email}</span>
+              <span style={{ fontSize: 14, color: 'var(--muted)' }}>{user.name || user.email}</span>
               <button className="btn" onClick={logout}>Log out</button>
             </>}
           </div>
@@ -150,14 +158,16 @@ export default function App() {
               <div className="center hero">
                 <h1>Where should we begin?</h1>
                 <Composer draftKey="fulo_draft_new" onSend={send} onRequireAuth={requireAuth} onPick={onPick} autoFocus />
-                <div style={{ textAlign: 'center' }}><button className="btn" onClick={() => { if (!requireAuth()) return; send(SURPRISES[Math.floor(Math.random() * SURPRISES.length)]) }}>✨ Surprise me</button></div>
+                {waking && <p className="note" style={{ maxWidth: 760, margin: '0 auto', width: 'calc(100% - 40px)', textAlign: 'center' }}>Waking up the server — this can take a few seconds…</p>}
                 <div className="suggestions">
-                  {SUGGESTIONS.map(s => <button key={s.title} className="sugg" onClick={() => { if (!requireAuth()) return; send(`${s.title} ${s.sub}`) }}><b>{s.title}</b><span>{s.sub}</span></button>)}
+                  <button className="sugg" onClick={() => { if (!requireAuth()) return; send(SURPRISES[Math.floor(Math.random() * SURPRISES.length)]) }}>✨ Surprise me</button>
+                  {SUGGESTIONS.map(s => <button key={s.title} className="sugg" onClick={() => { if (!requireAuth()) return; send(`${s.title} ${s.sub}`) }}><b>{s.title}</b> <span>{s.sub}</span></button>)}
                 </div>
               </div>
             ) : (
               <>
                 <MessageList messages={messages} searching={searching} />
+                {waking && <p className="note" style={{ maxWidth: 760, margin: '0 auto', width: 'calc(100% - 40px)', textAlign: 'center' }}>Waking up the server — this can take a few seconds…</p>}
                 <Composer draftKey={activeChatId ? `fulo_draft_${activeChatId}` : 'fulo_draft_new'} onSend={send} onRequireAuth={requireAuth} onPick={onPick} />
               </>
             )}
@@ -173,19 +183,19 @@ export default function App() {
           {view === 'explore' && <ExplorePage tab="explore" onRequireAuth={requireAuth} toast={setToast} />}
           {view === 'settings' && (user ? <SettingsPage user={user} setUser={(u) => { setUser(u); save('fulo_user', u) }} toast={setToast} onLogout={logout} />
             : <div className="center"><h1 className="page-head">Settings</h1><p>Please sign up first to chat with Fulo.AI — and to change settings.</p><button className="btn dark" onClick={openAuth}>Log in or sign up</button></div>)}
-          {view === 'plans' && <div className="center"><h1 className="page-head">Plans and pricing</h1><div className="card"><b>Free</b><p>Everything in Fulo.AI is free for now — unlimited chat, images, research and more. There are no paid plans yet.</p></div></div>}
-          {view === 'help' && <div className="center"><h1 className="page-head">Help</h1><div className="card"><b>Need help?</b><p style={{ color: '#6b7280' }}>Ask Fulo.AI in chat, or write to the Fulo.AI team. Fulo.AI was made by ꜱᴀʜɪʟ~ᴋʜᴀɴ — Instagram @is4hiil.</p></div></div>}
+          {PLANS_ENABLED && view === 'plans' && <div className="center"><h1 className="page-head">Plans and pricing</h1><div className="card"><b>Free</b><p>Everything in Fulo.AI is free for now — unlimited chat, images, research and more. There are no paid plans yet.</p></div></div>}
+          {view === 'help' && <div className="center"><h1 className="page-head">Help</h1><div className="card"><b>Need help?</b><p style={{ color: 'var(--muted)' }}>Ask Fulo.AI in chat, or write to the Fulo.AI team. Fulo.AI was made by ꜱᴀʜɪʟ~ᴋʜᴀɴ — Instagram @is4hiil.</p></div></div>}
           {view === 'search' && <div className="center"><h1 className="page-head">Search chats</h1>
-            <input style={{ width: '100%', padding: 12, border: '1px solid #d1d5db', borderRadius: 10 }} placeholder="Search your chats…" value={searchQ} onChange={e => setSearchQ(e.target.value)} />
+            <input style={{ width: '100%', padding: 12, border: '1px solid var(--border)', borderRadius: 10 }} placeholder="Search your chats…" value={searchQ} onChange={e => setSearchQ(e.target.value)} />
             {filteredChats.map(c => <button key={c.id} className="chat-item" style={{ marginTop: 8 }} onClick={() => { setActiveChatId(c.id); setView('chat') }}><span>{c.title}</span></button>)}
-            {filteredChats.length === 0 && <p style={{ color: '#6b7280' }}>No chats found.</p>}
+            {filteredChats.length === 0 && <p style={{ color: 'var(--muted)' }}>No chats found.</p>}
           </div>}
           {view === 'voice' && <div className="center voice-screen">
             <h1 className="page-head">Voice mode</h1>
-            <p style={{ color: '#6b7280' }}>Talk to Fulo.AI — tap the orb and speak. Fulo.AI reads its replies aloud.</p>
+            <p style={{ color: 'var(--muted)' }}>Talk to Fulo.AI — tap the orb and speak. Fulo.AI reads its replies aloud.</p>
             <div className="voice-orb">🎙️</div>
             <button className="btn dark" onClick={() => setView('chat')}>Back to chat</button>
-            <p style={{ color: '#6b7280', fontSize: 13, marginTop: 16 }}>Voice mode is coming soon — the orb is a placeholder for now.</p>
+            <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 16 }}>Voice mode is coming soon — the orb is a placeholder for now.</p>
           </div>}
         </div>
       </main>

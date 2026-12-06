@@ -30,6 +30,11 @@ const healthRoutes = require('./routes/health');
 
 const app = express();
 
+// Behind Render's proxy (and any reverse proxy): trust the first proxy so
+// req.ip and rate-limiting see the real client IP, and express-rate-limit
+// stops logging the X-Forwarded-For "trust proxy" ValidationError.
+app.set('trust proxy', 1);
+
 // CORS: allow the Fulo.AI front-end origin(s). Set FRONTEND_ORIGIN in production
 // (comma-separated allowed). Defaults to permissive local dev.
 const allowedOrigins = (process.env.FRONTEND_ORIGIN || '')
