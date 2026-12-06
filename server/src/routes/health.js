@@ -3,6 +3,7 @@
 const express = require('express');
 const config = require('../config');
 const { getPool } = require('../db');
+const { getSmtpStatus } = require('../lib/mailer');
 
 const router = express.Router();
 
@@ -26,6 +27,10 @@ router.get('/', async (req, res) => {
     providers: {
       gemini: config.geminiConfigured ? 'configured' : 'not_configured',
       gmail: config.gmailConfigured ? 'configured' : 'not_configured',
+      // Whether outbound Gmail SMTP (port 465) is reachable from this host.
+      // 'blocked' means the network drops it — OTP email cannot go out over
+      // SMTP from here even though Gmail is configured.
+      smtp: getSmtpStatus(),
       webSearch: 'available (Bing HTML, best-effort)',
     },
     limits: 'none — Fulo.AI is free and unlimited',

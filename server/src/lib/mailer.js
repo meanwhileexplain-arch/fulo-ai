@@ -10,6 +10,7 @@
 // reason:'email_not_configured' } and the caller reports that honestly —
 // it never leaks the code as a workaround.
 const nodemailer = require('nodemailer');
+const net = require('net');
 const { google } = require('googleapis');
 const config = require('../config');
 
@@ -20,8 +21,31 @@ function getSmtpTransport() {
     port: 465,
     secure: true,
     auth: { user: config.gmail.sender, pass: config.gmail.appPassword },
+    // Render's free tier appears to drop outbound SMTP (port 465): without
+    // timeouts a blocked connect hangs for nodemailer's 2-minute default
+    // and the OTP request never answers. Fail fast instead so the caller
+    // can report an honest error.
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 20000,
   });
 }
+
+// One-shot TCP probe of Gmail SMTP, run once at boot: reports whether
+// outbound port 465 is reachable from this host at all. Cached; the
+// health endpoint exposes it so a blocked SMTP path is visible without
+// dashboard access. 'unknown' until the probe finishes.
+let smtpStatus = 'unknown';
+let smtpProbed = false;
+function probeSmtp() {
+  if (smtpProbed) return;
+  smtpProbed = true;
+  const socket = net.connect({ host: 'smtp.gmail.com', port: 465, timeout: 5000 });
+  socket.once('connect', () => { smtpStatus = 'reachable'; socket.destroy(); });
+  socket.once('timeout', () => { smtpStatus = 'blocked'; socket.destroy(); });
+  socket.once('error', () => { smtpStatus = 'blocked'; socket.destroy(); });
+}
+function getSmtpStatus() { return smtpStatus; }
 
 function getGmailApiClient() {
   if (!config.gmail.clientId || !config.gmail.clientSecret || !config.gmail.refreshToken) return null;
@@ -81,4 +105,4 @@ async function sendOtpEmail(to, code) {
   }
 }
 
-module.exports = { sendOtpEmail };
+module.exports = { sendOtpEmail, probeSmtp, getSmtpStatus };

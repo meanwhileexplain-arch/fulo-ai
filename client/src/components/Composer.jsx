@@ -15,7 +15,7 @@ const AT_MENU = [
   { id: 'docs', icon: '📝', label: 'Documents', desc: 'Draft a document in Canvas' },
   { id: 'sheets', icon: '📗', label: 'Spreadsheets', desc: 'Build a spreadsheet' },
   { id: 'video', icon: '🎬', label: 'Create video', desc: 'Video generation is not connected yet — Fulo.AI will write a video plan instead' },
-  { id: 'platform', icon: '⚙️', label: 'OpenAI Platform', desc: 'Fulo.AI runs on Muse\u2019s built-in AI in the demo / Gemini in the public build — there is no OpenAI Platform account here' },
+  { id: 'platform', icon: '⚙️', label: 'OpenAI Platform', desc: 'Fulo.AI runs on Gemini — there is no OpenAI Platform account here' },
 ]
 const PLUS_MENU = [
   { id: 'files', icon: '📎', label: 'Add photos & files', desc: 'Upload images or documents' },

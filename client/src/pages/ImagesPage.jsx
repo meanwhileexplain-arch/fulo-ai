@@ -30,8 +30,8 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
       const data = await api.generateImage(p, null, refImage)
       setResult(data); onSendImage && onSendImage(p, data)
     } catch (e) {
-      // Honest demo fallback: no fake image is rendered.
-      setResult({ error: 'Image generation is not connected in this demo yet. The backend needs an image API connected before real images can be made.' })
+      // Show the real error — never a fake image and never a placeholder claim.
+      setResult({ error: e.message || 'Image generation failed. Please try again.' })
     } finally { setBusy(false) }
   }
   const onFile = (e) => {

@@ -14,6 +14,7 @@ const rateLimit = require('express-rate-limit');
 
 const config = require('./config');
 const { initDb } = require('./db');
+const { probeSmtp } = require('./lib/mailer');
 
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/user');
@@ -110,6 +111,9 @@ async function start() {
     console.warn('WARNING: SESSION_SECRET is not set. Sessions will not be secure — set it in .env before going live.');
   }
   await initDb();
+  // One-shot background probe: is outbound Gmail SMTP reachable from here?
+  // Never blocks startup; the health endpoint reports the result.
+  probeSmtp();
   app.listen(config.port, () => {
     console.log(`Fulo.AI server listening on port ${config.port}`);
     console.log(`  Gemini: ${config.geminiConfigured ? 'configured' : 'NOT configured (chat/images will return an honest error)'}`);

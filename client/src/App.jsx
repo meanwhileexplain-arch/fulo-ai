@@ -10,8 +10,8 @@ import DeepResearchPage from './pages/DeepResearchPage.jsx'
 import ExplorePage from './pages/ExplorePage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import { Logo, LogoMark } from './components/Logo.jsx'
-import { api, setToken } from './api.js'
-import { load, save, uid, demoReply, WELCOME_MESSAGE } from './store.js'
+import { api, setToken, wakeUp } from './api.js'
+import { load, save, uid, offlineReply, WELCOME_MESSAGE } from './store.js'
 
 const SUGGESTIONS = [
   { title: 'Write a caption', sub: 'for my restoration video' },
@@ -42,6 +42,9 @@ export default function App() {
   useEffect(() => { save('fulo_active_chat', activeChatId) }, [activeChatId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t) }, [toast])
   useEffect(() => { if (user) api.me().then(d => d.user && setUser(d.user)).catch(() => {}) }, [])
+  // Warm up the server in the background: on the free tier it sleeps after
+  // 15 idle minutes, and waking it early means the first real request is fast.
+  useEffect(() => { wakeUp({ tries: 3, delayMs: 4000 }).catch(() => {}) }, [])
 
   const activeChat = useMemo(() => chats.find(c => c.id === activeChatId) || null, [chats, activeChatId])
   const messages = activeChat ? activeChat.messages : []
@@ -82,12 +85,12 @@ export default function App() {
     try {
       const data = await api.sendMessage(chatId, text, { temporary: tempChat })
       setSearching(false)
-      const reply = { role: 'assistant', content: data.reply || data.message || demoReply(text), sources: data.sources || [] }
+      const reply = { role: 'assistant', content: data.reply || data.message || offlineReply(), sources: data.sources || [] }
       update(c => ({ ...c, messages: [...c.messages, reply] }))
     } catch (e) {
       setSearching(false)
-      // Offline/demo fallback — never fake a live answer as real.
-      const reply = { role: 'assistant', content: demoReply(text) }
+      // The server could not be reached — say so honestly, never fake a reply.
+      const reply = { role: 'assistant', content: offlineReply() }
       update(c => ({ ...c, messages: [...c.messages, reply] }))
     }
   }
@@ -98,7 +101,7 @@ export default function App() {
     if (id === 'research') return setView('research')
     if (id === 'task') return setView('tasks')
     if (id === 'study') return setView('study')
-    if (id === 'platform') { setToast('Fulo.AI runs on Muse\u2019s built-in AI in the demo / Gemini in the public build. There is no OpenAI Platform account here.'); return }
+    if (id === 'platform') { setToast('Fulo.AI runs on Gemini. There is no OpenAI Platform account here.'); return }
     if (id === 'canvas') return setView('canvas')
     if (id === 'thinking') return setToast('Thinking mode on for your next message — Fulo.AI will take longer and reason more carefully.')
     setToast(item?.label ? `${item.label} selected.` : '')
@@ -182,7 +185,7 @@ export default function App() {
             <p style={{ color: '#6b7280' }}>Talk to Fulo.AI — tap the orb and speak. Fulo.AI reads its replies aloud.</p>
             <div className="voice-orb">🎙️</div>
             <button className="btn dark" onClick={() => setView('chat')}>Back to chat</button>
-            <p style={{ color: '#6b7280', fontSize: 13, marginTop: 16 }}>Voice mode needs the backend connected for live speech. In this demo the orb is a placeholder.</p>
+            <p style={{ color: '#6b7280', fontSize: 13, marginTop: 16 }}>Voice mode is coming soon — the orb is a placeholder for now.</p>
           </div>}
         </div>
       </main>

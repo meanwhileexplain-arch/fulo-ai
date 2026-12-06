@@ -66,7 +66,8 @@ a { color: var(--blue); }
 .auth-page .field { width: 100%; padding: 13px 14px; border: 1px solid #d1d5db; border-radius: 10px; font-size: 15px; margin: 6px 0; }
 .auth-page .field.err { border-color: #dc2626; }
 .err-text { color: #dc2626; font-size: 13px; text-align: left; margin: 0 0 6px; }
-.sso { width: 100%; padding: 12px; border: 1px solid #d1d5db; border-radius: 999px; margin: 5px 0; font-weight: 600; background: #fff; }
+.sso { width: 100%; padding: 12px; border: 1px solid #d1d5db; border-radius: 999px; margin: 5px 0; font-weight: 600; background: #fff; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.sso svg { flex-shrink: 0; }
 .sso:hover { background: #f9fafb; }
 .divider { display: flex; align-items: center; gap: 12px; color: var(--muted); margin: 18px 0; font-size: 13px; }
 .divider::before, .divider::after { content: ''; flex: 1; border-top: 1px solid var(--border); }
