@@ -30,8 +30,21 @@ function getGmailApiStatus() {
   return lastSendFailed ? 'error' : 'configured';
 }
 
+// Temporary diagnostic (2026-12-07): log ONLY the shape of the Gmail
+// credentials — lengths and non-secret prefixes — so a bad stored value
+// can be told apart from a bad request. NEVER log a full value.
+// (clientId prefix = project number digits, public; secret prefix =
+// "GOCS", the standard Google prefix; token prefix = "1//" + 1 char.)
+function logCredentialShapes(tag) {
+  const cid = config.gmail.clientId || '';
+  const sec = config.gmail.clientSecret || '';
+  const tok = config.gmail.refreshToken || '';
+  console.log(`[mail] ${tag} cred shapes: clientId len=${cid.length} prefix=${cid.slice(0, 8)} | clientSecret len=${sec.length} prefix=${sec.slice(0, 4)} | refreshToken len=${tok.length} prefix=${tok.slice(0, 4)} | sender=${config.gmail.sender}`);
+}
+
 // Exchange the refresh token for a short-lived access token.
 async function getAccessToken() {
+  logCredentialShapes('token-exchange');
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
