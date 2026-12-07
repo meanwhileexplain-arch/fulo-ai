@@ -12,7 +12,9 @@ import path from 'node:path'
 import { looksLikeImageRequest, looksLikeImageEdit } from '../src/lib/imageDetect.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const repoRoot = path.resolve(root, '..')
 const src = (p) => readFileSync(path.join(root, p), 'utf8')
+const serverSrc = (p) => readFileSync(path.join(repoRoot, p), 'utf8')
 
 test('image requests are detected', () => {
   const yes = [
@@ -117,7 +119,7 @@ test('Pollinations fallback note is shown (Images page + inline chat)', () => {
   assert.ok(page.includes('result?.note'), 'Images page must show the fallback note')
   const app = src('src/App.jsx')
   assert.ok(app.includes('data?.note'), 'inline chat must include the fallback note in the reply')
-  const route = src('server/src/routes/images.js')
+  const route = serverSrc('server/src/routes/images.js')
   assert.ok(route.includes('generateImageWithFallback'), 'generate route must use the fallback')
   assert.ok(route.includes('POLLINATIONS_BUSY'), 'generate route must handle the busy free service')
   assert.ok(route.includes("provider: img.provider"), 'generate route must report the provider')
