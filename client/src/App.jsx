@@ -194,7 +194,9 @@ export default function App() {
         onMeta: (m) => { if (m && m.conversationId) saveServerId(chatId, m.conversationId) },
       })
       if (data.conversationId) saveServerId(chatId, data.conversationId)
-      finishAsst(data.reply || '', data.sources)
+      // An empty reply must never render as a blank bubble (that is what a
+      // safety-blocked answer used to look like) — show the rephrase hint.
+      finishAsst(data.reply || "I couldn't answer that one — please try asking it in a different way.", data.sources)
     } catch (e) {
       if (!gotToken && !(e && e.streamed)) {
         // Stream failed before the first token — fall back to the plain

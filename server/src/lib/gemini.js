@@ -23,6 +23,40 @@ function notConfigured() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Safety settings for the CHAT path only.
+// Gemini applies restrictive DEFAULT thresholds when a request carries no
+// safetySettings (BLOCK_MEDIUM_AND_ABOVE). With the defaults, ordinary
+// questions can be silently blocked — the API answers HTTP 200 with
+// finishReason "SAFETY" and no text, which used to reach the user as an
+// empty blank bubble ("Fulo.AI only replies to some things").
+// BLOCK_NONE is the least restrictive option the API allows for these four
+// categories, so Fulo.AI answers as broadly as ChatGPT. Content that is
+// illegal by law (e.g. child safety) is enforced by the model itself and
+// cannot be switched off — this changes nothing there.
+const SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+];
+
+// A Gemini response whose content was blocked by the safety filter (HTTP
+// 200, no text). Returns a GEMINI_BLOCKED error, or null when the response
+// was not blocked. Callers treat this as a failure so the fallback chain
+// tries the next model instead of delivering a silent empty reply.
+function blockedError(data) {
+  const cand = data && data.candidates && data.candidates[0];
+  const blockReason = data && data.promptFeedback && data.promptFeedback.blockReason;
+  const finishReason = cand && cand.finishReason;
+  if (blockReason || finishReason === 'SAFETY' || finishReason === 'PROHIBITED_CONTENT') {
+    const err = new Error('Gemini blocked this reply (safety filter).');
+    err.code = 'GEMINI_BLOCKED';
+    err.status = 422;
+    return err;
+  }
+  return null;
+}
+
 async function callGemini(model, body) {
   if (!config.geminiConfigured) throw notConfigured();
   const url = `${API_BASE}/models/${model}:generateContent?key=${encodeURIComponent(config.gemini.apiKey)}`;
@@ -95,7 +129,7 @@ async function chatCompletion({ prompt, systemInstruction, history = [], model }
     ...history.map((h) => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] })),
     { role: 'user', parts: [{ text: prompt }] },
   ];
-  const body = { contents };
+  const body = { contents, safetySettings: SAFETY_SETTINGS };
   if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
 
   const models = [useModel, ...CHAT_FALLBACK_MODELS.filter((m) => m !== useModel)];
@@ -103,8 +137,19 @@ async function chatCompletion({ prompt, systemInstruction, history = [], model }
   for (const m of models) {
     try {
       const data = await callGemini(m, body);
+      // A blocked or empty reply is a failure, not an answer: fall through
+      // to the next model instead of handing the user a blank bubble.
+      const blocked = blockedError(data);
+      if (blocked) throw blocked;
+      const text = extractText(data);
+      if (!text) {
+        const err = new Error('Gemini returned an empty reply.');
+        err.code = 'GEMINI_ERROR';
+        err.status = 502;
+        throw err;
+      }
       if (m !== useModel) console.log(`[gemini] chat answered via fallback model ${m} (primary ${useModel} failed)`);
-      return extractText(data);
+      return text;
     } catch (err) {
       if (err.code === 'GEMINI_NOT_CONFIGURED') throw err;
       lastErr = err;
@@ -130,7 +175,7 @@ async function streamChatCompletion({ prompt, systemInstruction, history = [], m
     ...history.map((h) => ({ role: h.role === 'model' ? 'model' : 'user', parts: [{ text: h.text }] })),
     { role: 'user', parts: [{ text: prompt }] },
   ];
-  const body = { contents };
+  const body = { contents, safetySettings: SAFETY_SETTINGS };
   if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
 
   const models = [useModel, ...CHAT_FALLBACK_MODELS.filter((m) => m !== useModel)];
@@ -227,6 +272,14 @@ async function streamGemini(model, body, onToken, externalSignal) {
           err.streamed = streamed;
           throw err;
         }
+        // A chunk that carries a safety block instead of text: fail so the
+        // caller can fall back to the next model (before any token) or keep
+        // the partial reply (after tokens). Never silently end with nothing.
+        const blocked = blockedError(data);
+        if (blocked) {
+          blocked.streamed = streamed;
+          throw blocked;
+        }
         const text = extractText(data);
         if (text) {
           streamed = true;
@@ -246,6 +299,16 @@ async function streamGemini(model, body, onToken, externalSignal) {
   } finally {
     clearTimeout(timer);
     try { reader.releaseLock(); } catch {}
+  }
+  // The stream ended with no words at all (e.g. the reply was blocked) —
+  // fail so the fallback chain tries the next model instead of resolving
+  // with an empty string the user would see as a blank bubble.
+  if (!full) {
+    const err = new Error('Gemini returned an empty reply.');
+    err.status = 502;
+    err.code = 'GEMINI_ERROR';
+    err.streamed = false;
+    throw err;
   }
   return full;
 }
@@ -289,4 +352,4 @@ async function editImage({ imageBuffer, mimeType, instruction }) {
   return img;
 }
 
-module.exports = { chatCompletion, streamChatCompletion, generateImage, editImage, notConfigured };
+module.exports = { chatCompletion, streamChatCompletion, generateImage, editImage, notConfigured, SAFETY_SETTINGS, blockedError, extractText };

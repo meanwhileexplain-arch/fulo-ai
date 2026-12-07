@@ -119,6 +119,14 @@ router.post('/', async (req, res, next) => {
         message: 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).',
       });
     }
+    if (err.code === 'GEMINI_BLOCKED') {
+      // Every model refused this one — say so plainly and ask for a
+      // rephrase, instead of the misleading "overloaded" message.
+      return res.status(422).json({
+        error: 'reply_blocked',
+        message: "I couldn't answer that one — please try asking it in a different way.",
+      });
+    }
     if (err.code === 'GEMINI_ERROR') {
       // The AI model itself failed (e.g. overloaded) — say so honestly
       // instead of the generic "couldn't reach the server".
@@ -250,12 +258,20 @@ router.post('/stream', async (req, res, next) => {
     if (res.headersSent) {
       const msg = err.code === 'GEMINI_NOT_CONFIGURED'
         ? 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).'
-        : err.code === 'GEMINI_ERROR'
-          ? "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment."
-          : 'Something went wrong on the server. Please try again.';
+        : err.code === 'GEMINI_BLOCKED'
+          ? "I couldn't answer that one — please try asking it in a different way."
+          : err.code === 'GEMINI_ERROR'
+            ? "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment."
+            : 'Something went wrong on the server. Please try again.';
       sendEvent('error', { message: msg });
       try { res.end(); } catch {}
       return;
+    }
+    if (err.code === 'GEMINI_BLOCKED') {
+      return res.status(422).json({
+        error: 'reply_blocked',
+        message: "I couldn't answer that one — please try asking it in a different way.",
+      });
     }
     if (err.code === 'GEMINI_NOT_CONFIGURED') {
       return res.status(503).json({
