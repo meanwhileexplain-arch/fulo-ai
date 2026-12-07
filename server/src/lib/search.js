@@ -11,7 +11,9 @@ const NEWS_HINTS = [
   'news', 'today', 'latest', 'trending', 'happened', 'accident', 'breaking',
   'current', 'update', 'election', 'weather', 'score', 'match', 'stock',
   'price of', 'who won', 'what happened', 'this week', 'this month', '2026',
-  'yesterday', 'live',
+  'yesterday', 'live', 'who is the', 'prime minister', 'president of',
+  'breaking news', 'match result', 'gold price', 'petrol price', 'ipl',
+  'cricket', 'budget', 'vs ',
 ];
 
 function looksLikeNewsQuery(text) {

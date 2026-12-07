@@ -40,7 +40,9 @@ const config = {
 
   gemini: {
     apiKey: process.env.GEMINI_API_KEY || '',
-    chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-flash-latest',
+    // Primary chat model, verified live 2026-12-07 (HTTP 200). Fallbacks:
+    // gemini-flash-latest, gemini-flash-lite-latest, gemini-2.5-pro.
+    chatModel: process.env.GEMINI_CHAT_MODEL || 'gemini-3.5-flash',
     imageModel: process.env.GEMINI_IMAGE_MODEL || 'gemini-2.5-flash-image',
   },
 

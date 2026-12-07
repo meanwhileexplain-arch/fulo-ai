@@ -240,6 +240,7 @@ export default function App() {
     if (id === 'voice') return setView('voice')
     if (id === 'video') return setView('video')
     if (id === 'image') return setView('images')
+    if (id === 'files') return setView('images') // photo upload lives on the Images page (same-face editing) — the old dead toast is gone
     if (id === 'research') return setView('research')
     if (id === 'task') return setView('tasks')
     if (id === 'study') return setView('study')
@@ -317,7 +318,7 @@ export default function App() {
               </>
             )}
           </>}
-          {view === 'images' && <ImagesPage onRequireAuth={requireAuth} toast={setToast} onSendImage={(p) => send(`Create an image: ${p}`)} />}
+          {view === 'images' && <ImagesPage onRequireAuth={requireAuth} toast={setToast} />}
           {view === 'plugins' && <PluginsPage onRequireAuth={requireAuth} toast={setToast} />}
           {view === 'research' && <DeepResearchPage user={user} onRequireAuth={requireAuth} onOpenAuth={openAuth} />}
           {view === 'video' && <VideoPage onRequireAuth={requireAuth} />}

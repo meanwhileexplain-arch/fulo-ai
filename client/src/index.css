@@ -111,7 +111,8 @@ a { color: var(--blue); }
 .md h5, .md h6 { font-size: 15px; margin: 12px 0 6px; }
 .md ul, .md ol { margin: 4px 0 12px; padding-left: 22px; }
 .md li { margin: 4px 0; }
-.md pre { background: var(--bubble); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; margin: 0 0 12px; white-space: pre; }
+.md pre { background: var(--bubble); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; margin: 0 0 12px; white-space: pre; position: relative; }
+.code-copy { position: absolute; top: 8px; right: 8px; font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); color: var(--text); cursor: pointer; }
 .md code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.88em; background: var(--bubble); border-radius: 5px; padding: 1px 5px; }
 .md pre code { background: none; padding: 0; }
 .md a { color: var(--blue); }

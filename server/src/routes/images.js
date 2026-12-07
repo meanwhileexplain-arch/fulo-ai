@@ -1,11 +1,12 @@
 // Images: style presets, prompt expansion, generation and same-face editing.
-// Generation/editing call the Gemini image model (gemini-2.5-flash-image).
+// Generation/editing call the Gemini image model chain in lib/gemini
+// (gemini-3-pro-image → gemini-3.1-flash-image → gemini-2.5-flash-image).
 // If it is not configured, the routes return an honest 503 — never a fake or
 // stock image. Free and UNLIMITED — no daily image cap (confirmed 2026-12-06).
 const express = require('express');
 const multer = require('multer');
 const { requireAuth } = require('../middleware/auth');
-const { generateImage, editImage } = require('../lib/gemini');
+const { generateImage, editImage, IMAGE_ASPECT_RATIOS } = require('../lib/gemini');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -46,36 +47,71 @@ router.get('/styles', (req, res) => {
   res.json({ styles: STYLES });
 });
 
-// Expand a short user prompt into a detailed image brief server-side.
-function expandPrompt(prompt, styleId) {
+// Expand a short user prompt into a detailed image brief server-side —
+// like ChatGPT/Muse, a few words become a full brief so the picture
+// actually matches what the user imagined. Framing follows the chosen
+// aspect ratio so a portrait prompt is not composed like a landscape.
+function expandPrompt(prompt, styleId, aspectRatio) {
   const style = STYLES.find((s) => s.id === styleId);
   const base = prompt.trim();
   const styleText = style ? ` Style: ${style.prompt}.` : '';
-  return `Create a high-quality, detailed image of: ${base}.${styleText} Sharp focus, balanced composition, natural lighting, photorealistic detail unless the style says otherwise.`;
+  const framing =
+    aspectRatio === '9:16'
+      ? ' Vertical portrait composition, subject centred with headroom, framed for a 9:16 phone screen.'
+      : aspectRatio === '16:9'
+        ? ' Wide cinematic 16:9 composition, subject placed with space around it for a widescreen frame.'
+        : aspectRatio === '1:1'
+          ? ' Balanced square 1:1 composition, subject centred.'
+          : aspectRatio === '3:2'
+            ? ' Wide 3:2 composition, subject placed with space around it.'
+            : aspectRatio === '3:4'
+              ? ' Tall 3:4 portrait composition, subject centred with headroom.'
+              : '';
+  return `Create a high-quality, richly detailed image of: ${base}.${styleText}${framing} Sharp focus, balanced composition, natural lighting, fine detail, vivid but true-to-life colours, professional quality — like a photo or artwork made by a skilled artist, photorealistic detail unless the style says otherwise.`;
 }
 
-// POST /api/images/generate { prompt, style? }
+// Map image-model failures to honest, user-facing answers. Quota (429) is
+// its own case: every image model is out of quota, so retrying the same
+// prompt cannot help right now — the user must wait a little while.
+function imageError(err, res, next) {
+  if (err.code === 'GEMINI_NOT_CONFIGURED') {
+    return res.status(503).json({
+      error: 'image_not_configured',
+      message: 'Image generation is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).',
+    });
+  }
+  if (err.code === 'IMAGE_QUOTA') {
+    return res.status(429).json({
+      error: 'image_quota',
+      message: 'Image generation is busy right now — the image quota is used up. Please try again in a little while.',
+    });
+  }
+  if (err.code === 'IMAGE_BLOCKED' || err.code === 'IMAGE_NOT_RETURNED') {
+    return res.status(422).json({
+      error: 'image_not_made',
+      message: 'That image could not be made — please try a different prompt.',
+    });
+  }
+  next(err);
+}
+
+// POST /api/images/generate { prompt, style?, aspectRatio? }
 // Returns { image: { mimeType, dataUrl } } — the client displays the data URL.
 router.post('/generate', async (req, res, next) => {
   try {
     const prompt = String(req.body.prompt || '').trim();
     if (!prompt) return res.status(400).json({ error: 'empty_prompt', message: 'Please describe the image you want.' });
     if (prompt.length > 2000) return res.status(400).json({ error: 'prompt_too_long', message: 'Prompt is too long (max 2,000 characters).' });
+    const aspectRatio = IMAGE_ASPECT_RATIOS.includes(req.body.aspectRatio) ? req.body.aspectRatio : undefined;
 
-    const brief = expandPrompt(prompt, req.body.style);
-    const img = await generateImage({ prompt: brief });
+    const brief = expandPrompt(prompt, req.body.style, aspectRatio);
+    const img = await generateImage({ prompt: brief, aspectRatio });
     res.json({
       image: { mimeType: img.mimeType, dataUrl: `data:${img.mimeType};base64,${img.base64}` },
       expandedPrompt: brief,
     });
   } catch (err) {
-    if (err.code === 'GEMINI_NOT_CONFIGURED') {
-      return res.status(503).json({
-        error: 'image_not_configured',
-        message: 'Image generation is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).',
-      });
-    }
-    next(err);
+    imageError(err, res, next);
   }
 });
 
@@ -103,20 +139,16 @@ router.post('/edit', upload.single('photo'), async (req, res, next) => {
       imageBuffer: req.file.buffer,
       mimeType: req.file.mimetype,
       instruction,
+      aspectRatio: IMAGE_ASPECT_RATIOS.includes(req.body.aspectRatio) ? req.body.aspectRatio : undefined,
     });
     res.json({
       image: { mimeType: img.mimeType, dataUrl: `data:${img.mimeType};base64,${img.base64}` },
       note: 'Same face, pose and background kept — only the requested change was applied.',
     });
   } catch (err) {
-    if (err.code === 'GEMINI_NOT_CONFIGURED') {
-      return res.status(503).json({
-        error: 'image_not_configured',
-        message: 'Image editing is not connected yet — the Gemini API key has not been set on this server.',
-      });
-    }
-    next(err);
+    imageError(err, res, next);
   }
 });
 
 module.exports = router;
+module.exports.expandPrompt = expandPrompt;

@@ -49,7 +49,7 @@ export default function Composer({ draftKey, placeholder = 'Ask Fulo.AI', onSend
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition
     if (!SR) { alert('Dictation is not supported in this browser.'); return }
     if (listening) { recRef.current?.stop(); setListening(false); return }
-    const rec = new SR(); rec.lang = 'en-US'; rec.interimResults = true
+    const rec = new SR(); rec.lang = (typeof navigator !== 'undefined' && navigator.language) || 'en-IN'; rec.interimResults = true
     rec.onresult = (e) => { const t = Array.from(e.results).map(r => r[0].transcript).join(''); setText(t) }
     rec.onend = () => setListening(false); recRef.current = rec; rec.start(); setListening(true)
   }

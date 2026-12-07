@@ -212,7 +212,30 @@ export const api = {
   deleteChat: (id) => req(`/conversations/${id}`, { method: 'DELETE' }),
   renameChat: (id, title) => req(`/conversations/${id}`, { method: 'PUT', body: { title } }),
   // Images / plugins / projects / tasks / research / video
-  generateImage: (prompt, style, referenceImage) => req('/images/generate', { method: 'POST', body: { prompt, style, referenceImage } }),
+  // Image calls get a 300s budget (the model chain can try three models)
+  // and a wake-up retry like chat sends — a cold free-tier instance must
+  // not fail the first image with "couldn't reach the server".
+  generateImage: (prompt, style, aspectRatio) => reqWake('/images/generate', { method: 'POST', body: { prompt, style, aspectRatio }, timeoutMs: 300000 }),
+  // Same-face editing is a multipart POST to /images/edit (photo +
+  // instruction) — it must NOT go through /images/generate, which has no
+  // photo input and would silently ignore the reference image.
+  editImage: async (prompt, dataUrl, aspectRatio) => {
+    const blob = await (await fetch(dataUrl)).blob()
+    const fd = new FormData()
+    fd.append('photo', blob, 'photo.png')
+    fd.append('instruction', prompt)
+    if (aspectRatio) fd.append('aspectRatio', aspectRatio)
+    const headers = {}
+    if (getToken()) headers.Authorization = `Bearer ${getToken()}`
+    const res = await fetchWithTimeout(`${API_BASE}/api/images/edit`, { method: 'POST', headers, body: fd }, 300000)
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      const err = new Error(data.message || data.error || `Request failed (${res.status})`)
+      err.status = res.status; err.data = data
+      throw err
+    }
+    return data
+  },
   listPlugins: () => req('/plugins'),
   installPlugin: (id) => req(`/plugins/${id}/install`, { method: 'POST' }),
   uninstallPlugin: (id) => req(`/plugins/${id}/uninstall`, { method: 'POST' }),

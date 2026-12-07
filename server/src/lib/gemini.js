@@ -149,7 +149,7 @@ function extractInlineImage(data) {
 // fall back to other models before giving up honestly — retrying the same
 // overloaded model twice does not help. The lite model is the least likely
 // to be overloaded; Pro is the last resort.
-const CHAT_FALLBACK_MODELS = ['gemini-flash-lite-latest', 'gemini-2.5-pro'];
+const CHAT_FALLBACK_MODELS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-pro'];
 
 async function chatCompletion({ prompt, systemInstruction, history = [], model }) {
   const useModel = model || config.gemini.chatModel;
@@ -337,43 +337,99 @@ async function streamGemini(model, body, onToken, externalSignal) {
   return full;
 }
 
-// Image generation: returns { mimeType, base64 } or throws an honest error.
-async function generateImage({ prompt }) {
-  const data = await callGemini(config.gemini.imageModel, {
-    contents: [{ parts: [{ text: prompt }] }],
-    generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
-  });
-  const img = extractInlineImage(data);
-  if (!img) {
-    const err = new Error('The image model did not return an image. Please try a different prompt.');
-    err.status = 502;
-    err.code = 'IMAGE_NOT_RETURNED';
+// Image models, best first. gemini-3-pro-image ("Nano Banana Pro") is the
+// highest-quality image model; gemini-3.1-flash-image is the fast newer
+// model; gemini-2.5-flash-image is the original. All three are verified to
+// exist in the API model list. Each model has its own quota, so a 429 on
+// one does not mean the next is out too — the chain tries each in turn
+// before giving up honestly instead of failing on the first busy model.
+const IMAGE_MODELS = ['gemini-3-pro-image', 'gemini-3.1-flash-image', 'gemini-2.5-flash-image'];
+
+// Aspect ratios the image API accepts. Verified against the live API: an
+// invalid value returns 400 listing exactly these. The client only offers
+// a subset (square, portrait, landscape, wide, tall).
+const IMAGE_ASPECT_RATIOS = ['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9'];
+
+// One image request across the model chain. `contents` is the Gemini
+// contents array; `aspectRatio` (optional) is passed as
+// generationConfig.imageConfig.aspectRatio. A safety block is about THIS
+// prompt, not the model, so it fails at once instead of burning the other
+// models. A 429 moves to the next model; if every model is out of quota
+// the error is IMAGE_QUOTA (429) so the route can say so honestly instead
+// of a generic 502. Image calls carry the same BLOCK_NONE safety settings
+// as chat — without them the model silently blocks ordinary prompts and
+// the user gets "no image returned" for no visible reason.
+async function callImageModel({ contents, aspectRatio }) {
+  const ratio = IMAGE_ASPECT_RATIOS.includes(aspectRatio) ? aspectRatio : undefined;
+  let sawQuota = false;
+  let lastErr = null;
+  for (const m of IMAGE_MODELS) {
+    const body = {
+      contents,
+      safetySettings: SAFETY_SETTINGS,
+      generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+    };
+    if (ratio) body.generationConfig.imageConfig = { aspectRatio: ratio };
+    try {
+      const data = await callGemini(m, body);
+      const blocked = blockedError(data);
+      if (blocked) {
+        const err = new Error('The image model could not make that image. Please try a different prompt.');
+        err.code = 'IMAGE_BLOCKED';
+        err.status = 422;
+        throw err;
+      }
+      const img = extractInlineImage(data);
+      if (!img) {
+        const err = new Error('The image model did not return an image. Please try a different prompt.');
+        err.status = 502;
+        err.code = 'IMAGE_NOT_RETURNED';
+        throw err;
+      }
+      if (m !== IMAGE_MODELS[0]) console.log(`[gemini] image answered via fallback model ${m}`);
+      return img;
+    } catch (err) {
+      if (err.code === 'IMAGE_BLOCKED' || err.code === 'IMAGE_NOT_RETURNED' || err.code === 'GEMINI_NOT_CONFIGURED' || err.code === 'GEMINI_BAD_REQUEST') throw err;
+      if (err.status === 429) {
+        sawQuota = true;
+        lastErr = err;
+        console.error(`[gemini] image model ${m} quota exhausted, trying next model`);
+        continue;
+      }
+      lastErr = err;
+      console.error(`[gemini] image model ${m} failed: ${err.code || ''} ${err.message}`);
+    }
+  }
+  if (sawQuota) {
+    const err = new Error('Image generation is busy right now — the image quota is used up. Please try again in a little while.');
+    err.code = 'IMAGE_QUOTA';
+    err.status = 429;
     throw err;
   }
-  return img;
+  throw lastErr;
+}
+
+// Image generation: returns { mimeType, base64 } or throws an honest error.
+async function generateImage({ prompt, aspectRatio }) {
+  return callImageModel({
+    contents: [{ parts: [{ text: prompt }] }],
+    aspectRatio,
+  });
 }
 
 // Same-face edit: image buffer + mime type + instruction.
 // The prompt is built to keep the SAME person/face/pose/background and change
 // only what was asked. If the model returns no image, we error honestly.
-async function editImage({ imageBuffer, mimeType, instruction }) {
-  const data = await callGemini(config.gemini.imageModel, {
+async function editImage({ imageBuffer, mimeType, instruction, aspectRatio }) {
+  return callImageModel({
     contents: [{
       parts: [
         { inlineData: { mimeType, data: imageBuffer.toString('base64') } },
         { text: `Edit this photo: ${instruction}\n\nIMPORTANT: Keep the SAME person — same face, same identity, same pose, same background and same framing. Change ONLY what was asked above. Do not change the person's face or identity in any way.` },
       ],
     }],
-    generationConfig: { responseModalities: ['TEXT', 'IMAGE'] },
+    aspectRatio,
   });
-  const img = extractInlineImage(data);
-  if (!img) {
-    const err = new Error('The image could not be edited as requested. Please try a different photo or instruction.');
-    err.status = 502;
-    err.code = 'IMAGE_EDIT_FAILED';
-    throw err;
-  }
-  return img;
 }
 
-module.exports = { chatCompletion, streamChatCompletion, generateImage, editImage, notConfigured, SAFETY_SETTINGS, blockedError, extractText, classifyGeminiHttpError };
+module.exports = { chatCompletion, streamChatCompletion, generateImage, editImage, notConfigured, SAFETY_SETTINGS, blockedError, extractText, classifyGeminiHttpError, IMAGE_MODELS, IMAGE_ASPECT_RATIOS };

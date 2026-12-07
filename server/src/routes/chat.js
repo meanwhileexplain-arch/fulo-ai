@@ -9,15 +9,14 @@ const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { chatCompletion, streamChatCompletion } = require('../lib/gemini');
 const { looksLikeNewsQuery, searchWeb, buildSearchContext } = require('../lib/search');
+const { REPLY_STYLE } = require('../lib/replyStyle');
 
 const router = express.Router();
 router.use(requireAuth);
 
-// Reply style — ChatGPT's, not one long wall of text: the direct answer
-// first, as short as the question allows, structured with short paragraphs,
-// bold key terms and lists, in the user's own language.
-const REPLY_STYLE = 'Answer like ChatGPT: lead with the direct answer first, then add detail only if needed. Match the reply length to the question — a greeting or a simple question gets 1–2 short lines, never a paragraph. For longer answers, use short paragraphs, **bold** key terms, and bullet or numbered lists instead of one long block of text, with a blank line between sections. Write in a natural, conversational tone. Always reply in the user\'s language: Hinglish questions get Hinglish replies, English gets English, and so on. Never pad with filler, never repeat the question, and never add a long closing paragraph the user did not ask for.';
-
+// Reply style lives in lib/replyStyle.js (ChatGPT's brevity + Claude's
+// clarity) and is shared with the temp-chat route and deep research, so
+// every reply sounds like the same assistant.
 const MODES = {
   chat: {
     system: `You are Fulo.AI, a helpful AI assistant like ChatGPT. ${REPLY_STYLE}`,

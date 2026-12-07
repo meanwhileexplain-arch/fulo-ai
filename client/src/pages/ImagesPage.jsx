@@ -16,20 +16,20 @@ const TileIcon = () => (
 export const IMAGE_STYLES = [
   { id: 'anime', label: 'Anime reaction GIF', prompt: 'An anime-style reaction GIF, expressive face, vibrant colours' },
   { id: 'aerial', label: 'Aerial view', prompt: 'A dramatic aerial view, drone photography, top-down perspective' },
-  { id: 'tin', label: "Collector's tin", prompt: "A vintage collector's tin design, illustrated, nostalgic packaging art" },
-  { id: '80s', label: "'80s flashback", prompt: 'A retro 1980s flashback photo, film grain, neon colours, vintage style' },
+  { id: 'collector-tin', label: "Collector's tin", prompt: "A vintage collector's tin design, illustrated, nostalgic packaging art" },
+  { id: '80s-flashback', label: "'80s flashback", prompt: 'A retro 1980s flashback photo, film grain, neon colours, vintage style' },
   { id: 'caricature', label: 'Caricature', prompt: 'A playful caricature portrait, exaggerated features, cartoon style' },
   { id: 'sketch', label: 'Sketch', prompt: 'A hand-drawn pencil sketch, fine lines, artistic shading' },
   { id: 'stickers', label: 'Stickers', prompt: 'A cute die-cut sticker design, bold outline, white background' },
-  { id: 'booth', label: 'Photo booth', prompt: 'A fun photo booth strip, four frames, candid smiles' },
+  { id: 'photo-booth', label: 'Photo booth', prompt: 'A fun photo booth strip, four frames, candid smiles' },
 ]
 const MORE_STYLES = [
   { id: 'watercolour', label: 'Watercolour', prompt: 'A soft watercolour painting, gentle washes of colour' },
   { id: 'cyberpunk', label: 'Cyberpunk', prompt: 'A cyberpunk scene, neon lights, futuristic city' },
-  { id: 'oil', label: 'Oil painting', prompt: 'A classical oil painting, rich texture, dramatic light' },
-  { id: 'pixel', label: 'Pixel art', prompt: 'Retro pixel art, 16-bit style, crisp pixels' },
+  { id: 'oil-painting', label: 'Oil painting', prompt: 'A classical oil painting, rich texture, dramatic light' },
+  { id: 'pixel-art', label: 'Pixel art', prompt: 'Retro pixel art, 16-bit style, crisp pixels' },
   { id: 'origami', label: 'Origami', prompt: 'An origami paper sculpture, folded paper art' },
-  { id: 'clay', label: 'Claymation', prompt: 'A claymation figure, handmade clay, soft studio light' },
+  { id: 'claymation', label: 'Claymation', prompt: 'A claymation figure, handmade clay, soft studio light' },
   { id: 'ghibli', label: 'Ghibli', prompt: 'A Studio Ghibli style scene, hand-painted anime, lush green landscapes, soft clouds, warm nostalgic light' },
   { id: '3d-render', label: '3D Render', prompt: 'A polished 3D render, Pixar-style, smooth materials, soft studio lighting, high detail' },
   { id: 'pop-art', label: 'Pop Art', prompt: 'A bold pop art image, bright flat colours, halftone dots, comic-book style, high contrast' },
@@ -43,13 +43,26 @@ const MORE_STYLES = [
   { id: 'neon', label: 'Neon', prompt: 'A glowing neon sign style image, bright neon tubes, dark background, vibrant electric colours' },
 ]
 
-export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
+// Aspect ratios, like ChatGPT's size picker — sent to the server, which
+// passes them to the image model as imageConfig.aspectRatio.
+const ASPECTS = [
+  { id: '1:1', label: 'Square' },
+  { id: '9:16', label: 'Portrait' },
+  { id: '16:9', label: 'Landscape' },
+  { id: '3:2', label: 'Wide' },
+  { id: '3:4', label: 'Tall' },
+]
+
+export default function ImagesPage({ onRequireAuth, toast }) {
   const [prompt, setPrompt] = useState('')
   const [showMore, setShowMore] = useState(false)
   const [refImage, setRefImage] = useState(null)
+  const [aspect, setAspect] = useState('1:1')
+  const [styleId, setStyleId] = useState(null)
   const [busy, setBusy] = useState(false)
   const [draftLabel, setDraftLabel] = useState('Making the first draft')
   const [result, setResult] = useState(null)
+  const [lastPrompt, setLastPrompt] = useState('')
   const fileRef = useRef(null)
   const draftsRef = useRef(0)
 
@@ -62,26 +75,40 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
     setDraftLabel(isNext ? 'Making the next draft' : 'Making the first draft')
     draftsRef.current += 1
     const startedAt = Date.now()
-    setBusy(true); setResult(null)
+    setBusy(true); setResult(null); setLastPrompt(p)
     let data = null
     let err = null
     try {
-      data = await api.generateImage(p, null, refImage)
-      onSendImage && onSendImage(p, data)
+      // A reference photo means a real same-face EDIT (multipart
+      // /images/edit) — it must never go through /images/generate, which
+      // has no photo input and would silently ignore the photo.
+      data = refImage
+        ? await api.editImage(p, refImage, aspect)
+        : await api.generateImage(p, styleId, aspect)
     } catch (e) {
       // Show the real error — never a fake image and never a placeholder claim.
       err = e
+    }
+    if (err) {
+      // Errors show AT ONCE: making the user wait the 8s minimum to learn
+      // the image quota is out (or the prompt was blocked) is a fake wait.
+      setResult({ error: err.message || 'Image generation failed. Please try again.' })
+      setBusy(false)
+      return
     }
     // The making state stays up for at least ~8 seconds even when the
     // model finishes sooner, so the wait feels real — and the snake game
     // below it is actually playable for that long.
     const elapsed = Date.now() - startedAt
     if (elapsed < 8000) await new Promise((r) => setTimeout(r, 8000 - elapsed))
-    if (err) setResult({ error: err.message || 'Image generation failed. Please try again.' })
-    else setResult(data)
+    setResult(data)
     setBusy(false)
   }
-  const pickStyle = (s) => { if (!onRequireAuth()) return; setPrompt(s.prompt); toast(`Style added: ${s.label}. Edit the prompt below, then send.`) }
+  const pickStyle = (s) => { if (!onRequireAuth()) return; setPrompt(s.prompt); setStyleId(s.id); toast(`Style added: ${s.label}. Edit the prompt below, then send.`) }
+  const download = () => {
+    const url = result?.image?.dataUrl; if (!url) return
+    const a = document.createElement('a'); a.href = url; a.download = 'fulo-image.png'; a.click()
+  }
   const onFile = (e) => {
     const f = e.target.files?.[0]; if (!f) return
     const r = new FileReader(); r.onload = () => setRefImage(r.result); r.readAsDataURL(f)
@@ -107,14 +134,29 @@ export default function ImagesPage({ onRequireAuth, onSendImage, toast }) {
         <button className="btn" style={{ marginTop: 12 }} onClick={() => setShowMore(!showMore)}>{showMore ? 'Show fewer styles' : 'Show more styles'}</button>
       </div>
       <div className="card">
+        <b>Size</b>
+        <p style={{ color: 'var(--muted)' }}>Pick the shape of your image — square for posts, portrait for phone wallpapers and Reels, landscape for wide shots.</p>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {ASPECTS.map(a => (
+            <button key={a.id} className="btn" style={aspect === a.id ? { background: 'var(--btn-bg)', color: 'var(--btn-ink)' } : {}} onClick={() => setAspect(a.id)}>{a.label} {a.id}</button>
+          ))}
+        </div>
+      </div>
+      <div className="card">
         <b>Photo upload — same-face editing</b>
         <p style={{ color: 'var(--muted)' }}>Upload a photo and describe the change. Fulo.AI keeps the same face — the person in the photo stays the same person.</p>
         <input type="file" accept="image/*" ref={fileRef} onChange={onFile} style={{ display: 'none' }} />
         <button className="btn" onClick={() => { if (!onRequireAuth()) return; fileRef.current.click() }}>Upload a photo</button>
-        {refImage && <div><img src={refImage} alt="Reference" style={{ maxWidth: 220, borderRadius: 12, marginTop: 12 }} /><p style={{ color: 'var(--muted)', fontSize: 13 }}>Reference photo attached — same face will be kept.</p></div>}
+        {refImage && <div><img src={refImage} alt="Reference" style={{ maxWidth: 220, borderRadius: 12, marginTop: 12 }} /><p style={{ color: 'var(--muted)', fontSize: 13 }}>Reference photo attached — same face will be kept.</p><button className="btn" style={{ marginTop: 6 }} onClick={() => setRefImage(null)}>Remove photo</button></div>}
       </div>
-      {result?.image?.dataUrl && <img src={result.image.dataUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12 }} />}
-      {result?.error && <p className="note">{result.error}</p>}
+      {result?.image?.dataUrl && <div>
+        <img src={result.image.dataUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12 }} />
+        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+          <button className="btn dark" onClick={download}>Download image</button>
+          <button className="btn" onClick={() => generate(lastPrompt)}>Try again</button>
+        </div>
+      </div>}
+      {result?.error && <div><p className="note">{result.error}</p><button className="btn" style={{ marginTop: 8 }} onClick={() => generate(lastPrompt)}>Try again</button></div>}
       {busy && <GeneratingCanvas label={draftLabel} paused={false} />}
       <Composer draftKey="fulo_draft_images" placeholder="Describe a new image" onSend={generate} onRequireAuth={onRequireAuth} onPick={(id) => { if (id === 'video') toast('Fulo.AI will write a video plan instead.'); }} />
     </div>

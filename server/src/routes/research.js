@@ -8,6 +8,7 @@ const express = require('express');
 const { requireAuth } = require('../middleware/auth');
 const { searchWeb, formatSourcesForPrompt } = require('../lib/search');
 const { chatCompletion } = require('../lib/gemini');
+const { REPLY_STYLE } = require('../lib/replyStyle');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -50,18 +51,21 @@ router.post('/', async (req, res, next) => {
       });
     }
 
-    // Step 3: write the cited report.
+    // Step 3: write the cited report. Sources are the MAIN ground, not
+    // the only one: the old "ONLY" wording made the model refuse whenever
+    // the results were thin — the same refusal pattern fixed in chat.
+    // Now it fills gaps from general knowledge and marks uncertainty.
     let report;
     let aiConfigured = true;
     try {
       report = await chatCompletion({
         prompt:
           `Write a thorough research report answering: "${question}"\n\n` +
-          'Base the report ONLY on the web results below. Cite sources inline like [1], [2] matching the numbered list. ' +
+          'Base the report mainly on the web results below. Cite sources inline like [1], [2] matching the numbered list. ' +
           'Structure it with a short summary, key findings, details, and a conclusion. ' +
-          'If the sources disagree or are thin, say so honestly instead of filling gaps with guesses.\n\n' +
+          'If the sources disagree or are thin, say so honestly, then fill the gaps from your general knowledge and mark anything you are unsure about — do not refuse to write the report.\n\n' +
           'Web results:\n' + formatSourcesForPrompt(sources),
-        systemInstruction: 'You are Fulo.AI, a careful research assistant. You only state facts that come from the provided sources, and you always cite them.',
+        systemInstruction: `You are Fulo.AI, a careful research assistant. You only state facts that come from the provided sources, and you always cite them. ${REPLY_STYLE}`,
       });
     } catch (err) {
       if (err.code === 'GEMINI_NOT_CONFIGURED') {

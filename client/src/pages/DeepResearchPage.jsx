@@ -5,12 +5,13 @@ import { api } from '../api.js'
 export default function DeepResearchPage({ user, onRequireAuth, onOpenAuth }) {
   const [q, setQ] = useState('')
   const [report, setReport] = useState(null)
+  const [sources, setSources] = useState([])
   const [busy, setBusy] = useState(false)
   const run = async () => {
     if (!q.trim()) return
     if (!onRequireAuth()) return
-    setBusy(true); setReport(null)
-    try { const d = await api.deepResearch(q); setReport(d.report || d) }
+    setBusy(true); setReport(null); setSources([])
+    try { const d = await api.deepResearch(q); setReport(d.report || d); setSources(Array.isArray(d.sources) ? d.sources : []) }
     catch { setReport({ error: 'Deep research failed. Please try again.' }) }
     finally { setBusy(false) }
   }
@@ -28,6 +29,9 @@ export default function DeepResearchPage({ user, onRequireAuth, onOpenAuth }) {
       </div>
       {busy && <p className="searching">Searching the web… comparing sources…</p>}
       {report && <div className="card">{report.error ? <p style={{ margin: 0 }}>{report.error}</p> : <div style={{ fontSize: 15, lineHeight: 1.7 }}><Markdown text={report.text || (typeof report === 'string' ? report : JSON.stringify(report, null, 2))} /></div>}</div>}
+      {sources.length > 0 && <div className="card"><b>Sources</b><ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>{sources.map((s, i) => (
+        <li key={i}>{s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.title || s.url}</a> : (s.title || s)}</li>
+      ))}</ul></div>}
     </div>
   )
 }
