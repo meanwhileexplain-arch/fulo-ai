@@ -57,7 +57,9 @@ export default function VoiceMode({ onExit, onSend, onGoImages, requireAuth }) {
 
   const startListening = () => {
     if (!recognitionSupported() || turnInFlightRef.current) return
-    const rec = createRecognizer('en-IN')
+    // Voice input follows the device language (like the composer's
+    // dictation), not a hardcoded locale.
+    const rec = createRecognizer((typeof navigator !== 'undefined' && navigator.language) || 'en-IN')
     if (!rec) {
       setPhase('unsupported')
       return

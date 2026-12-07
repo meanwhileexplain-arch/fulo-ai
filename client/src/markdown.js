@@ -1,8 +1,10 @@
 // Minimal safe markdown for assistant replies — bold, italic, headings,
-// lists, code blocks, inline code, links. HTML is escaped first, so model
-// output can never inject markup. Pure functions (no React) so they can be
-// unit-tested in Node. Partial input (mid-stream) degrades gracefully:
-// an unclosed fence renders the rest as code, unclosed markers stay literal.
+// lists, tables, code blocks, inline code, links. HTML is escaped first,
+// so model output can never inject markup. Pure functions (no React) so
+// they can be unit-tested in Node. Partial input (mid-stream) degrades
+// gracefully: an unclosed fence renders the rest as code, unclosed
+// markers stay literal, and a table without its separator line yet
+// renders as a plain paragraph until the separator arrives.
 function escapeHtml(s) {
   return String(s)
     .replace(/&/g, '&amp;')
@@ -20,6 +22,20 @@ function inline(md) {
   return out
 }
 
+function isTableStart(lines, i) {
+  // A pipe table starts with a header row followed by a separator row
+  // (| --- | --- |). Both lines must be present, or a half-streamed
+  // header stays a plain paragraph.
+  if (i + 1 >= lines.length) return false
+  if (!/^\|.*\|$/.test(lines[i].trim())) return false
+  const sep = lines[i + 1].trim()
+  return /^\|[\s:|-]+\|$/.test(sep) && sep.includes('-')
+}
+
+function parseTableRow(line) {
+  return line.trim().replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()))
+}
+
 function renderMarkdown(text) {
   const src = String(text || '')
   const lines = src.split('\n')
@@ -34,6 +50,15 @@ function renderMarkdown(text) {
       while (i < lines.length && !/^```/.test(lines[i])) { buf.push(lines[i]); i++ }
       i++ // skip closing fence (or end of input)
       blocks.push(`<pre><code>${escapeHtml(buf.join('\n'))}</code></pre>`)
+      continue
+    }
+    // Pipe table — header + separator, then data rows.
+    if (isTableStart(lines, i)) {
+      const head = parseTableRow(line)
+      i += 2
+      const rows = []
+      while (i < lines.length && /^\|.*\|$/.test(lines[i].trim())) { rows.push(parseTableRow(lines[i])); i++ }
+      blocks.push(`<table><thead><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`)
       continue
     }
     // Headings
@@ -72,6 +97,7 @@ function renderMarkdown(text) {
       i < lines.length &&
       lines[i].trim() &&
       !/^```/.test(lines[i]) &&
+      !isTableStart(lines, i) &&
       !/^(#{1,4})\s+/.test(lines[i]) &&
       !/^\s*[-*•]\s+/.test(lines[i]) &&
       !/^\s*\d+[.)]\s+/.test(lines[i])

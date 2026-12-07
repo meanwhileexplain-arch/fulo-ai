@@ -9,7 +9,7 @@ const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { chatCompletion } = require('../lib/gemini');
 const { looksLikeNewsQuery, searchWeb, buildSearchContext } = require('../lib/search');
-const { REPLY_STYLE } = require('../lib/replyStyle');
+const { REPLY_STYLE_WITH_FOLLOWUPS, extractFollowups } = require('../lib/replyStyle');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -143,14 +143,16 @@ router.post('/:id/temp', async (req, res, next) => {
     // Temp chats get the same reply style as normal chats (shared
     // REPLY_STYLE — short for greetings, structured for long answers,
     // user's language) — they only skip saving, not the reply style.
+    // Follow-up suggestions are stripped the same way as in normal chat.
     const reply = await chatCompletion({
       prompt: message + searchContext,
       history: [],
-      systemInstruction: `You are Fulo.AI, a helpful AI assistant like ChatGPT. ${REPLY_STYLE}`,
+      systemInstruction: `You are Fulo.AI, a helpful AI assistant like ChatGPT. ${REPLY_STYLE_WITH_FOLLOWUPS}`,
     });
-    console.log(`[chat] temp reply user=${req.user.id} ${Date.now() - started}ms replyLen=${reply.length}`);
+    const { text: cleanReply, followups } = extractFollowups(reply);
+    console.log(`[chat] temp reply user=${req.user.id} ${Date.now() - started}ms replyLen=${cleanReply.length}`);
     // Deliberately NOT saving anything to the database here.
-    res.json({ reply, sources, temp: true, saved: false });
+    res.json({ reply: cleanReply, followups, sources, temp: true, saved: false });
   } catch (err) {
     console.error(`[chat] temp failed user=${req.user && req.user.id} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
     if (err.code === 'GEMINI_NOT_CONFIGURED') {
@@ -179,6 +181,36 @@ router.post('/:id/temp', async (req, res, next) => {
     }
     next(err);
   }
+});
+
+// POST /api/conversations/:id/truncate { messageId }
+// Delete every message AFTER the given message in this conversation
+// (the message itself stays). Used by edit-and-resend: when the user
+// edits an earlier message, the old exchange after it is removed from
+// the server history so the model never sees the superseded text.
+router.post('/:id/truncate', async (req, res, next) => {
+  try {
+    const db = getPool();
+    const conv = await db.query(
+      'SELECT id FROM conversations WHERE id = $1 AND user_id = $2',
+      [req.params.id, req.user.id]
+    );
+    if (!conv.rows.length) return res.status(404).json({ error: 'not_found', message: 'Conversation not found.' });
+    const msg = await db.query(
+      'SELECT id, created_at FROM messages WHERE id = $1 AND conversation_id = $2',
+      [req.body.messageId, req.params.id]
+    );
+    if (!msg.rows.length) return res.status(404).json({ error: 'message_not_found', message: 'Message not found.' });
+    // created_at ties are possible when two inserts land in the same
+    // millisecond, so same-timestamp rows other than the target go too;
+    // the target itself is always kept.
+    const del = await db.query(
+      `DELETE FROM messages WHERE conversation_id = $1
+       AND (created_at > $2 OR (created_at = $2 AND id <> $3))`,
+      [req.params.id, msg.rows[0].created_at, req.body.messageId]
+    );
+    res.json({ ok: true, deleted: del.rowCount });
+  } catch (err) { next(err); }
 });
 
 module.exports = router;

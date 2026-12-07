@@ -9,7 +9,7 @@ const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { chatCompletion, streamChatCompletion } = require('../lib/gemini');
 const { looksLikeNewsQuery, searchWeb, buildSearchContext } = require('../lib/search');
-const { REPLY_STYLE } = require('../lib/replyStyle');
+const { REPLY_STYLE_WITH_FOLLOWUPS, extractFollowups } = require('../lib/replyStyle');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -19,13 +19,13 @@ router.use(requireAuth);
 // every reply sounds like the same assistant.
 const MODES = {
   chat: {
-    system: `You are Fulo.AI, a helpful AI assistant like ChatGPT. ${REPLY_STYLE}`,
+    system: `You are Fulo.AI, a helpful AI assistant like ChatGPT. ${REPLY_STYLE_WITH_FOLLOWUPS}`,
   },
   study: {
-    system: `You are Fulo.AI, a patient tutor. ${REPLY_STYLE} Teach by asking guiding questions and giving hints — do NOT hand over the final answer directly. Lead the user to discover it step by step; if they are stuck after trying, give a small hint, then another, and only explain fully when they explicitly ask for the full answer.`,
+    system: `You are Fulo.AI, a patient tutor. ${REPLY_STYLE_WITH_FOLLOWUPS} Teach by asking guiding questions and giving hints — do NOT hand over the final answer directly. Lead the user to discover it step by step; if they are stuck after trying, give a small hint, then another, and only explain fully when they explicitly ask for the full answer.`,
   },
   think: {
-    system: `You are Fulo.AI in deep-thinking mode. ${REPLY_STYLE} Before answering, reason carefully through the problem: consider different angles, check your logic, weigh trade-offs, and then give a thorough, well-reasoned answer. You may briefly show your reasoning steps before the final answer, as a short list.`,
+    system: `You are Fulo.AI in deep-thinking mode. ${REPLY_STYLE_WITH_FOLLOWUPS} Before answering, reason carefully through the problem: consider different angles, check your logic, weigh trade-offs, and then give a thorough, well-reasoned answer. You may briefly show your reasoning steps before the final answer, as a short list.`,
   },
 };
 
@@ -111,6 +111,11 @@ router.post('/', async (req, res, next) => {
     });
     console.log(`[chat] reply user=${req.user.id} conv=${conversationId} mode=${mode} ${Date.now() - started}ms replyLen=${reply.length} sources=${sources.length}`);
 
+    // Follow-up suggestions: the model may end its reply with a
+    // [[FOLLOWUPS]] line — strip it before saving so it never shows as
+    // raw text, and return the questions separately for the client chips.
+    const { text: cleanReply, followups } = extractFollowups(reply);
+
     // Persist both messages.
     await db.query(
       "INSERT INTO messages (conversation_id, role, content, mode) VALUES ($1, 'user', $2, $3)",
@@ -118,11 +123,11 @@ router.post('/', async (req, res, next) => {
     );
     await db.query(
       "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4)",
-      [conversationId, reply, mode, JSON.stringify(sources)]
+      [conversationId, cleanReply, mode, JSON.stringify(sources)]
     );
     await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [conversationId]);
 
-    res.json({ conversationId, reply, sources, mode });
+    res.json({ conversationId, reply: cleanReply, followups, sources, mode });
   } catch (err) {
     // Log every chat failure with its duration so a future failure leaves
     // a trace in the logs instead of silence.
@@ -254,6 +259,11 @@ router.post('/stream', async (req, res, next) => {
     }
     completed = true;
 
+    // The model may end its reply with a [[FOLLOWUPS]] line — strip it
+    // before saving so it never shows as raw text, and send the questions
+    // with the done event for the client chips.
+    const { text: cleanReply, followups } = extractFollowups(full);
+
     // Persist both messages — exactly like the non-stream route — unless
     // this was a temporary chat.
     if (!temporary) {
@@ -263,12 +273,12 @@ router.post('/stream', async (req, res, next) => {
       );
       await db.query(
         "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4)",
-        [conversationId, full, mode, JSON.stringify(sources)]
+        [conversationId, cleanReply, mode, JSON.stringify(sources)]
       );
       await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [conversationId]);
     }
     console.log(`[chat] stream reply user=${req.user.id} conv=${conversationId} mode=${mode} ${Date.now() - started}ms replyLen=${full.length} sources=${sources.length}`);
-    sendEvent('done', { reply: full, sources, conversationId, mode });
+    sendEvent('done', { reply: cleanReply, followups, sources, conversationId, mode });
     res.end();
   } catch (err) {
     console.error(`[chat] stream failed user=${req.user && req.user.id} mode=${req.body && req.body.mode ? req.body.mode : 'chat'} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
@@ -304,6 +314,104 @@ router.post('/stream', async (req, res, next) => {
       return res.status(503).json({
         error: 'ai_not_configured',
         message: 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).',
+      });
+    }
+    if (err.code === 'GEMINI_ERROR') {
+      return res.status(503).json({
+        error: 'ai_busy',
+        message: "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment.",
+      });
+    }
+    next(err);
+  }
+});
+
+// POST /api/chat/regenerate { conversationId, mode? }
+// Regenerate the last reply (ChatGPT's "regenerate" button): find the
+// last user message in this conversation, delete the assistant reply
+// after it, and run the model again on the same question with the same
+// history. The client replaces the old reply with the new one — the
+// conversation is never duplicated.
+router.post('/regenerate', async (req, res, next) => {
+  const started = Date.now();
+  try {
+    const conversationId = req.body.conversationId || null;
+    const mode = MODES[req.body.mode] ? req.body.mode : 'chat';
+    if (!conversationId) {
+      return res.status(400).json({ error: 'empty_conversation', message: 'A conversation id is required.' });
+    }
+    const db = getPool();
+    const found = await db.query(
+      'SELECT id FROM conversations WHERE id = $1 AND user_id = $2',
+      [conversationId, req.user.id]
+    );
+    if (!found.rows.length) {
+      return res.status(404).json({ error: 'conversation_not_found', message: 'Conversation not found.' });
+    }
+    const lastUser = await db.query(
+      `SELECT id, content, created_at FROM messages
+       WHERE conversation_id = $1 AND role = 'user' ORDER BY created_at DESC LIMIT 1`,
+      [conversationId]
+    );
+    if (!lastUser.rows.length) {
+      return res.status(400).json({ error: 'nothing_to_regenerate', message: 'There is no message to regenerate a reply for.' });
+    }
+    const question = lastUser.rows[0].content;
+    // Delete the assistant reply that followed this question (and only
+    // that one) so the new reply takes its place.
+    await db.query(
+      `DELETE FROM messages WHERE conversation_id = $1 AND role = 'assistant'
+       AND created_at > $2`,
+      [conversationId, lastUser.rows[0].created_at]
+    );
+
+    const historyRows = await db.query(
+      `SELECT role, content FROM messages
+       WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 20`,
+      [conversationId]
+    );
+    const history = trimHistory(historyRows.rows.reverse()
+      .filter((m) => m.role !== 'system')
+      .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content })));
+
+    let sources = [];
+    let searchContext = '';
+    if (looksLikeNewsQuery(question)) {
+      sources = await searchWeb(question, 5);
+      searchContext = buildSearchContext(sources);
+    }
+
+    const reply = await chatCompletion({
+      prompt: question + searchContext,
+      systemInstruction: MODES[mode].system,
+      history,
+    });
+    const { text: cleanReply, followups } = extractFollowups(reply);
+    await db.query(
+      "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4)",
+      [conversationId, cleanReply, mode, JSON.stringify(sources)]
+    );
+    await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [conversationId]);
+    console.log(`[chat] regenerate user=${req.user.id} conv=${conversationId} ${Date.now() - started}ms replyLen=${cleanReply.length}`);
+    res.json({ conversationId, reply: cleanReply, followups, sources, mode });
+  } catch (err) {
+    console.error(`[chat] regenerate failed user=${req.user && req.user.id} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
+    if (err.code === 'GEMINI_NOT_CONFIGURED') {
+      return res.status(503).json({
+        error: 'ai_not_configured',
+        message: 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).',
+      });
+    }
+    if (err.code === 'GEMINI_BLOCKED') {
+      return res.status(422).json({
+        error: 'reply_blocked',
+        message: "I couldn't answer that one — please try asking it in a different way.",
+      });
+    }
+    if (err.code === 'GEMINI_BAD_REQUEST') {
+      return res.status(400).json({
+        error: 'bad_request',
+        message: "That message couldn't be processed — please try a shorter or different message.",
       });
     }
     if (err.code === 'GEMINI_ERROR') {

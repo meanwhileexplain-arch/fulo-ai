@@ -137,7 +137,7 @@ async function streamChat(body, { onToken, onMeta, onWake } = {}) {
             try { data = JSON.parse(dataLines.join('\n')) } catch { continue }
             if (event === 'meta') { if (data.sources) sources = data.sources; onMeta && onMeta(data) }
             else if (event === 'token') { gotToken = true; full += data.text || ''; onToken && onToken(data.text || '') }
-            else if (event === 'done') { return { reply: data.reply || full, sources: data.sources || sources, conversationId: data.conversationId, mode: data.mode } }
+            else if (event === 'done') { return { reply: data.reply || full, followups: data.followups || [], sources: data.sources || sources, conversationId: data.conversationId, mode: data.mode } }
             else if (event === 'error') {
               const err = new Error(data.message || 'The AI reply failed.')
               err.streamed = gotToken; err.partial = full
@@ -211,6 +211,11 @@ export const api = {
   createChat: (title) => req('/conversations', { method: 'POST', body: { title } }),
   deleteChat: (id) => req(`/conversations/${id}`, { method: 'DELETE' }),
   renameChat: (id, title) => req(`/conversations/${id}`, { method: 'PUT', body: { title } }),
+  // Regenerate the last reply in a conversation (server deletes the old
+  // assistant reply and runs the model again on the same question).
+  regenerateChat: (conversationId) => reqWake('/chat/regenerate', { method: 'POST', body: { conversationId }, auth: true, timeoutMs: 300000 }),
+  // Delete every message after the given one (edit-and-resend support).
+  truncateChat: (conversationId, messageId) => req(`/conversations/${conversationId}/truncate`, { method: 'POST', body: { messageId } }),
   // Images / plugins / projects / tasks / research / video
   // Image calls get a 300s budget (the model chain can try three models)
   // and a wake-up retry like chat sends — a cold free-tier instance must

@@ -7,13 +7,20 @@
 const config = require('../config');
 
 // Rough heuristic: does this message ask about something current?
+// Anything time-sensitive must be grounded in a live web search, or the
+// model answers from stale memory — a wrong date, score or price. The
+// list is deliberately broad for current-affairs wording; ordinary
+// how-to and explanation questions still skip the search.
 const NEWS_HINTS = [
   'news', 'today', 'latest', 'trending', 'happened', 'accident', 'breaking',
   'current', 'update', 'election', 'weather', 'score', 'match', 'stock',
   'price of', 'who won', 'what happened', 'this week', 'this month', '2026',
-  'yesterday', 'live', 'who is the', 'prime minister', 'president of',
-  'breaking news', 'match result', 'gold price', 'petrol price', 'ipl',
-  'cricket', 'budget', 'vs ',
+  '2027', 'yesterday', 'tomorrow', 'live', 'who is the', 'prime minister',
+  'president of', 'chief minister', 'breaking news', 'match result',
+  'gold price', 'gold rate', 'petrol price', 'petrol', 'diesel', 'ipl',
+  'cricket', 'football', 'budget', 'vs ', 'when did', 'when will',
+  'how much is', 'what is the price', 'exchange rate', 'bitcoin',
+  'share price', 'stock price', 'live score', 'weather in',
 ];
 
 function looksLikeNewsQuery(text) {

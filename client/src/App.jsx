@@ -10,6 +10,7 @@ import DeepResearchPage from './pages/DeepResearchPage.jsx'
 import ExplorePage from './pages/ExplorePage.jsx'
 import SettingsPage from './pages/SettingsPage.jsx'
 import VoiceMode from './components/VoiceMode.jsx'
+import CanvasPanel from './components/CanvasPanel.jsx'
 import { Logo, LogoMark } from './components/Logo.jsx'
 import { api, setToken, wakeUp } from './api.js'
 import { load, save, uid, offlineReply, WELCOME_MESSAGE, WELCOME_TITLE, isWelcomeOnlyChat, dedupeWelcomeChats, findWelcomeOnlyChat, ensureWelcomeChat, hasSeenWelcome, markWelcomeSeen } from './store.js'
@@ -18,6 +19,29 @@ import { load, save, uid, offlineReply, WELCOME_MESSAGE, WELCOME_TITLE, isWelcom
 // add plans back in 10–15 days: flip this one flag to true and the plans UI
 // (sidebar item + Plans view) comes back. Nothing about plans was deleted.
 const PLANS_ENABLED = false
+
+// Smart prompt starters for the fresh-chat screen (Perplexity / ChatGPT
+// style): four chips that rotate every day, across news, learning,
+// writing, coding and fun — tapping one starts that chat for real.
+const STARTERS = [
+  { label: 'Top news today', prompt: 'What are the top news stories today?' },
+  { label: 'Learn something new', prompt: 'Teach me something interesting I can learn in 2 minutes' },
+  { label: 'Write a caption', prompt: 'Write a catchy Instagram caption for a photo of a sunset' },
+  { label: 'Explain like I’m 10', prompt: 'Explain how airplanes fly like I am 10 years old' },
+  { label: 'Plan my day', prompt: 'Help me plan a productive day tomorrow' },
+  { label: 'Python for beginners', prompt: 'Give me a beginner-friendly Python example that prints a pattern' },
+  { label: 'A short story', prompt: 'Write a very short funny story about a robot learning to cook' },
+  { label: 'Improve my English', prompt: 'Teach me 5 useful English phrases for daily conversation' },
+  { label: 'Health tips', prompt: 'Give me 5 simple daily health tips' },
+  { label: 'Business idea', prompt: 'Give me 3 small business ideas I can start with very little money' },
+  { label: 'Today in history', prompt: 'What interesting things happened on this day in history?' },
+  { label: 'What can you do?', prompt: 'What can you do?' },
+]
+const pickStarters = () => {
+  const day = Math.floor(Date.now() / 86400000)
+  const start = (day * 4) % STARTERS.length
+  return [0, 1, 2, 3].map(i => STARTERS[(start + i) % STARTERS.length])
+}
 
 export default function App() {
   const [user, setUser] = useState(() => load('fulo_user', null))
@@ -72,6 +96,12 @@ export default function App() {
   const [tempChat, setTempChat] = useState(false)
   const [tempPersonalized, setTempPersonalized] = useState(true)
   const [searchQ, setSearchQ] = useState('')
+  // Claude-style canvas panel: { title, content } when a long reply is
+  // opened in the side panel, null otherwise.
+  const [canvas, setCanvas] = useState(null)
+  // Smart starters rotate daily so the fresh-chat screen always shows
+  // four fresh prompts.
+  const starters = useMemo(() => pickStarters(), [])
 
   useEffect(() => { save('fulo_chats', chats) }, [chats])
   useEffect(() => { save('fulo_active_chat', activeChatId) }, [activeChatId])
@@ -162,21 +192,32 @@ export default function App() {
       chat = { id: uid(), title: text.slice(0, 40), messages: [], createdAt: Date.now() }
       setChats(cs => [chat, ...cs]); setActiveChatId(chat.id); chatId = chat.id
     }
-    const userMsg = { role: 'user', content: text }
     const update = (fn) => setChats(cs => cs.map(c => c.id === chatId ? fn(c) : c))
-    update(c => ({ ...c, messages: [...c.messages, userMsg] }))
+    let asstIdx
+    if (typeof extra.editIndex === 'number') {
+      // Edit-and-resend: replace the user message at editIndex, drop
+      // everything after it, and put the fresh assistant placeholder
+      // right after it.
+      const idx = extra.editIndex
+      update(c => ({ ...c, messages: [...c.messages.slice(0, idx), { ...c.messages[idx], content: text, createdAt: Date.now() }, { role: 'assistant', content: '', streaming: true, createdAt: Date.now() }] }))
+      asstIdx = idx + 1
+    } else {
+      const userMsg = { role: 'user', content: text, createdAt: Date.now() }
+      update(c => ({ ...c, messages: [...c.messages, userMsg] }))
+      asstIdx = chat.messages.length + 1
+      update(c => ({ ...c, messages: [...c.messages, { role: 'assistant', content: '', streaming: true, createdAt: Date.now() }] }))
+    }
     const looksWeb = /news|today|weather|latest|happened|accident|current|price/i.test(text)
     if (looksWeb) setSearching(true)
     // The assistant message appears immediately — empty + streaming — so
     // the user sees a typing indicator at once instead of a blank screen,
     // and tokens append live as they arrive, like ChatGPT.
-    // NOTE: index from `chat.messages` (not the `messages` closure) — when
-    // a fresh chat was just created, `messages` still holds the previous
-    // chat's list and the index would point past the new chat's messages.
-    const asstIdx = chat.messages.length + 1
-    update(c => ({ ...c, messages: [...c.messages, { role: 'assistant', content: '', streaming: true }] }))
+    // NOTE: asstIdx comes from `chat.messages` (not the `messages`
+    // closure) — when a fresh chat was just created, `messages` still
+    // holds the previous chat's list and the index would point past the
+    // new chat's messages.
     const appendToken = (t) => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, content: m.content + t } : m) }))
-    const finishAsst = (content, sources) => { finalReply = content; update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { role: 'assistant', content, sources: sources || [] } : m) })) }
+    const finishAsst = (content, sources, followups) => { finalReply = content; update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { role: 'assistant', content, sources: sources || [], followups: followups || [], createdAt: Date.now() } : m) })) }
     const stopStreaming = () => update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? { ...m, streaming: false } : m) }))
     // Send the server conversation id when this local chat already has
     // one, so the model sees the earlier turns (multi-turn memory, like
@@ -196,7 +237,7 @@ export default function App() {
       if (data.conversationId) saveServerId(chatId, data.conversationId)
       // An empty reply must never render as a blank bubble (that is what a
       // safety-blocked answer used to look like) — show the rephrase hint.
-      finishAsst(data.reply || "I couldn't answer that one — please try asking it in a different way.", data.sources)
+      finishAsst(data.reply || "I couldn't answer that one — please try asking it in a different way.", data.sources, data.followups)
     } catch (e) {
       if (!gotToken && !(e && e.streamed)) {
         // Stream failed before the first token — fall back to the plain
@@ -204,7 +245,7 @@ export default function App() {
         try {
           const data = await api.sendMessage(chatId, text, sendOpts, (w) => setWaking(w))
           if (data.conversationId) saveServerId(chatId, data.conversationId)
-          finishAsst(data.reply || data.message || offlineReply(), data.sources)
+          finishAsst(data.reply || data.message || offlineReply(), data.sources, data.followups)
         } catch (e2) {
           if (e2 && e2.status === 404 && serverIdsRef.current[chatId]) {
             // The server-side conversation is gone (deleted) — forget the
@@ -213,7 +254,7 @@ export default function App() {
             try {
               const data = await api.sendMessage(chatId, text, { ...sendOpts, conversationId: undefined }, (w) => setWaking(w))
               if (data.conversationId) saveServerId(chatId, data.conversationId)
-              finishAsst(data.reply || data.message || offlineReply(), data.sources)
+              finishAsst(data.reply || data.message || offlineReply(), data.sources, data.followups)
             } catch (e3) {
               finishAsst(serverErrorText(e3) || offlineReply(), [])
             }
@@ -235,6 +276,55 @@ export default function App() {
       setSearching(false); setWaking(false); setSending(false)
     }
     return finalReply
+  }
+  // Regenerate the last reply (ChatGPT's regenerate button): the server
+  // deletes the old assistant reply and runs the model again on the same
+  // question. Only for saved chats — temporary chats have no server
+  // history to regenerate from.
+  const regenerateLast = async () => {
+    if (!requireAuth() || sending || !activeChat || tempChat) return
+    const serverId = serverIdsRef.current[activeChat.id]
+    if (!serverId) return
+    const msgs = activeChat.messages
+    let lastAsst = -1
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'assistant' && !msgs[i].streaming) { lastAsst = i; break }
+    }
+    if (lastAsst < 0) return
+    setSending(true)
+    const chatId = activeChat.id
+    const update = (fn) => setChats(cs => cs.map(c => c.id === chatId ? fn(c) : c))
+    update(c => ({ ...c, messages: c.messages.map((m, i) => i === lastAsst ? { ...m, content: '', streaming: true, followups: [] } : m) }))
+    try {
+      const data = await api.regenerateChat(serverId)
+      update(c => ({ ...c, messages: c.messages.map((m, i) => i === lastAsst ? { role: 'assistant', content: data.reply || "I couldn't answer that one — please try asking it in a different way.", sources: data.sources || [], followups: data.followups || [], createdAt: Date.now() } : m) }))
+    } catch (e) {
+      const msg = (e && e.data && typeof e.data.message === 'string' ? e.data.message : '') || offlineReply()
+      update(c => ({ ...c, messages: c.messages.map((m, i) => i === lastAsst ? { role: 'assistant', content: msg, sources: [], followups: [], createdAt: Date.now() } : m) }))
+    } finally {
+      setSending(false)
+    }
+  }
+  // Edit-and-resend (ChatGPT's edit button): the user fixes their own
+  // message, everything after it is dropped, and the edited text is sent
+  // again. The server history is truncated first (best effort) so the
+  // model never sees the superseded exchange.
+  const editUserMessage = async (index, newText) => {
+    if (!activeChat || sending) return
+    const target = activeChat.messages[index]
+    if (!target || target.role !== 'user' || target.content === newText) return
+    const serverId = serverIdsRef.current[activeChat.id]
+    if (serverId && !tempChat) {
+      try {
+        const d = await api.getChat(serverId)
+        const serverMsgs = Array.isArray(d.messages) ? d.messages : []
+        const match = serverMsgs[index]
+        if (match && match.role === 'user' && match.content === target.content && match.id) {
+          await api.truncateChat(serverId, match.id)
+        }
+      } catch { /* fall back to a plain re-send; the old text stays in server history */ }
+    }
+    send(newText, { editIndex: index })
   }
   const onPick = (id, item) => {
     if (id === 'voice') return setView('voice')
@@ -306,13 +396,22 @@ export default function App() {
                 <Composer draftKey="fulo_draft_new" onSend={send} onRequireAuth={requireAuth} onPick={onPick} autoFocus disabled={sending} />
                 {waking && <p className="note" style={{ maxWidth: 760, margin: '0 auto', width: 'calc(100% - 40px)', textAlign: 'center' }}>Waking up the server — this can take a few seconds…</p>}
                 <div className="suggestions">
-                  <button className="sugg" onClick={() => { if (!requireAuth()) return; send('What can you do?') }}>What can you do?</button>
+                  {starters.map(s => (
+                    <button key={s.label} className="sugg" onClick={() => { if (!requireAuth()) return; send(s.prompt) }}>{s.label}</button>
+                  ))}
                 </div>
                 <p className="hero-foot">Fulo.AI is AI. By using it, you agree to our <a href="#terms">Terms</a> &amp; <a href="#privacy">Privacy Policy</a>. Chats may be reviewed and used to improve our AI models. <a href="#learn">Learn more</a></p>
               </div>
             ) : (
               <>
-                <MessageList messages={messages} searching={searching} />
+                <MessageList messages={messages} searching={searching} isTemp={tempChat}
+                  onFollowup={(q) => send(q)}
+                  onRegenerate={regenerateLast}
+                  onEditUser={editUserMessage}
+                  onOpenCanvas={(content) => {
+                    const firstLine = String(content || '').split('\n').find(l => l.trim() && !l.trim().startsWith('```')) || 'Canvas'
+                    setCanvas({ title: firstLine.replace(/[#*`]/g, '').trim().slice(0, 60) || 'Canvas', content })
+                  }} />
                 {waking && <p className="note" style={{ maxWidth: 760, margin: '0 auto', width: 'calc(100% - 40px)', textAlign: 'center' }}>Waking up the server — this can take a few seconds…</p>}
                 <Composer draftKey={activeChatId ? `fulo_draft_${activeChatId}` : 'fulo_draft_new'} onSend={send} onRequireAuth={requireAuth} onPick={onPick} disabled={sending} />
               </>
@@ -340,6 +439,7 @@ export default function App() {
         </div>
       </main>
       {toast && <div className="toast">{toast}</div>}
+      {canvas && <CanvasPanel title={canvas.title} content={canvas.content} onClose={() => setCanvas(null)} />}
     </div>
   )
 }
