@@ -5,10 +5,12 @@
 // Free and UNLIMITED — no daily usage cap (confirmed 2026-12-06).
 // If Gemini is not configured, returns an honest 503 — never a fake answer.
 const express = require('express');
+const crypto = require('crypto');
 const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { chatCompletion, streamChatCompletion } = require('../lib/gemini');
-const { looksLikeNewsQuery, searchWeb, buildSearchContext } = require('../lib/search');
+const { looksLikeNewsQuery, searchWeb, searchImages, buildSearchContext } = require('../lib/search');
+const { buildUserContext, extractMemoryFact } = require('../lib/userContext');
 const { REPLY_STYLE_WITH_FOLLOWUPS, extractFollowups } = require('../lib/replyStyle');
 
 const router = express.Router();
@@ -28,6 +30,48 @@ const MODES = {
     system: `You are Fulo.AI in deep-thinking mode. ${REPLY_STYLE_WITH_FOLLOWUPS} Before answering, reason carefully through the problem: consider different angles, check your logic, weigh trade-offs, and then give a thorough, well-reasoned answer. You may briefly show your reasoning steps before the final answer, as a short list.`,
   },
 };
+
+// Load the user's stored memories (newest first) — only called when
+// memory is enabled, so a user who turned memory off costs no query.
+async function loadMemories(db, userId) {
+  const { rows } = await db.query(
+    'SELECT content FROM memories WHERE user_id = $1 ORDER BY created_at DESC LIMIT 20',
+    [userId]
+  );
+  return rows.map((r) => r.content);
+}
+
+// Memory auto-capture: "remember that X" / "yaad rakhna X" at the start of
+// a message stores the fact. Never stores when memory is disabled.
+// Returns true only when a fact was stored.
+async function maybeSaveMemory(db, user, message) {
+  if (user.memory_enabled === false) return false;
+  const fact = extractMemoryFact(message);
+  if (!fact) return false;
+  try {
+    await db.query('INSERT INTO memories (user_id, content) VALUES ($1, $2)', [user.id, fact]);
+    return true;
+  } catch (err) {
+    console.error('[chat] memory save failed:', err.message);
+    return false;
+  }
+}
+
+// Visual answers: when the user has them on and web sources were found,
+// fetch thumbnail images and attach one to each matching source entry.
+// Never fails the chat — on any image-search failure the sources go
+// out without images. Returns the image URL list (possibly empty).
+async function attachVisuals(user, sources, query) {
+  if (user.visual_answers === false || !sources.length) return [];
+  try {
+    const images = await searchImages(query, 3);
+    images.forEach((url, i) => { if (sources[i]) sources[i].image = url; });
+    return images;
+  } catch (err) {
+    console.error('[chat] image attach failed:', err.message);
+    return [];
+  }
+}
 
 function titleFromMessage(text) {
   const t = String(text).trim().replace(/\s+/g, ' ');
@@ -96,17 +140,29 @@ router.post('/', async (req, res, next) => {
       .filter((m) => m.role !== 'system')
       .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content })));
 
-    // Web search for news / current-event questions.
+    // Stored memories feed the reply (unless memory is off) and a
+    // "remember that ..." message stores a new fact.
+    let memories = [];
+    if (req.user.memory_enabled !== false) {
+      memories = await loadMemories(db, req.user.id);
+    }
+    const memorySaved = await maybeSaveMemory(db, req.user, message);
+
+    // Web search for news / current-event questions — or whenever the
+    // client asked for it with forceSearch.
     let sources = [];
     let searchContext = '';
-    if (looksLikeNewsQuery(message)) {
+    if (req.body.forceSearch === true || looksLikeNewsQuery(message)) {
       sources = await searchWeb(message, 5);
       searchContext = buildSearchContext(sources);
     }
+    const images = await attachVisuals(req.user, sources, message);
 
+    const userContext = buildUserContext(req.user, memories, req.body.timezone);
+    const systemInstruction = MODES[mode].system + (userContext ? '\n' + userContext : '');
     const reply = await chatCompletion({
       prompt: message + searchContext,
-      systemInstruction: MODES[mode].system,
+      systemInstruction,
       history,
     });
     console.log(`[chat] reply user=${req.user.id} conv=${conversationId} mode=${mode} ${Date.now() - started}ms replyLen=${reply.length} sources=${sources.length}`);
@@ -121,13 +177,16 @@ router.post('/', async (req, res, next) => {
       "INSERT INTO messages (conversation_id, role, content, mode) VALUES ($1, 'user', $2, $3)",
       [conversationId, message, mode]
     );
-    await db.query(
-      "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4)",
+    const assistantRow = await db.query(
+      "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4) RETURNING id",
       [conversationId, cleanReply, mode, JSON.stringify(sources)]
     );
     await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [conversationId]);
 
-    res.json({ conversationId, reply: cleanReply, followups, sources, mode });
+    res.json({ conversationId, reply: cleanReply, followups, sources, mode,
+      messageId: assistantRow.rows[0].id, images,
+      ...(memorySaved ? { memorySaved: true } : {}),
+    });
   } catch (err) {
     // Log every chat failure with its duration so a future failure leaves
     // a trace in the logs instead of silence.
@@ -218,13 +277,31 @@ router.post('/stream', async (req, res, next) => {
         .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content })));
     }
 
-    // Web search for news / current-event questions.
+    // Web search for news / current-event questions — or whenever the
+    // client asked for it with forceSearch.
     let sources = [];
     let searchContext = '';
-    if (looksLikeNewsQuery(message)) {
+    if (req.body.forceSearch === true || looksLikeNewsQuery(message)) {
       sources = await searchWeb(message, 5);
       searchContext = buildSearchContext(sources);
     }
+    const images = await attachVisuals(req.user, sources, message);
+
+    // User context: full (memories + timezone) for normal chats; temp
+    // chats get nickname/personality/instructions only — never stored
+    // memory.
+    let memories = [];
+    let memorySaved = false;
+    if (!temporary) {
+      if (req.user.memory_enabled !== false) {
+        memories = await loadMemories(db, req.user.id);
+      }
+      memorySaved = await maybeSaveMemory(db, req.user, message);
+    }
+    const userContext = temporary
+      ? buildUserContext(req.user, [], undefined)
+      : buildUserContext(req.user, memories, req.body.timezone);
+    const systemInstruction = MODES[mode].system + (userContext ? '\n' + userContext : '');
 
     // SSE headers — sent immediately so the client can show its typing
     // indicator at once. X-Accel-Buffering off so proxies don't hold the
@@ -237,7 +314,7 @@ router.post('/stream', async (req, res, next) => {
     });
     res.flushHeaders();
     console.log(`[chat] stream request user=${req.user.id} mode=${mode} msgLen=${message.length} conv=${conversationId || 'new'}${temporary ? ' temp' : ''}`);
-    sendEvent('meta', { conversationId, sources, mode });
+    sendEvent('meta', { conversationId, sources, mode, images });
 
     // Abort the Gemini stream if the client disconnects before it finishes.
     const abortCtrl = new AbortController();
@@ -249,7 +326,7 @@ router.post('/stream', async (req, res, next) => {
     try {
       full = await streamChatCompletion({
         prompt: message + searchContext,
-        systemInstruction: MODES[mode].system,
+        systemInstruction,
         history,
         onToken: (t) => sendEvent('token', { text: t }),
         signal: abortCtrl.signal,
@@ -266,19 +343,23 @@ router.post('/stream', async (req, res, next) => {
 
     // Persist both messages — exactly like the non-stream route — unless
     // this was a temporary chat.
+    let messageId = null;
     if (!temporary) {
       await db.query(
         "INSERT INTO messages (conversation_id, role, content, mode) VALUES ($1, 'user', $2, $3)",
         [conversationId, message, mode]
       );
-      await db.query(
-        "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4)",
+      const assistantRow = await db.query(
+        "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4) RETURNING id",
         [conversationId, cleanReply, mode, JSON.stringify(sources)]
       );
+      messageId = assistantRow.rows[0].id;
       await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [conversationId]);
     }
     console.log(`[chat] stream reply user=${req.user.id} conv=${conversationId} mode=${mode} ${Date.now() - started}ms replyLen=${full.length} sources=${sources.length}`);
-    sendEvent('done', { reply: cleanReply, followups, sources, conversationId, mode });
+    sendEvent('done', { reply: cleanReply, followups, sources, conversationId, mode,
+      messageId, images, ...(memorySaved ? { memorySaved: true } : {}),
+    });
     res.end();
   } catch (err) {
     console.error(`[chat] stream failed user=${req.user && req.user.id} mode=${req.body && req.body.mode ? req.body.mode : 'chat'} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
@@ -380,20 +461,28 @@ router.post('/regenerate', async (req, res, next) => {
       sources = await searchWeb(question, 5);
       searchContext = buildSearchContext(sources);
     }
+    const images = await attachVisuals(req.user, sources, question);
 
+    let memories = [];
+    if (req.user.memory_enabled !== false) {
+      memories = await loadMemories(db, req.user.id);
+    }
+    const userContext = buildUserContext(req.user, memories, req.body.timezone);
+    const systemInstruction = MODES[mode].system + (userContext ? '\n' + userContext : '');
     const reply = await chatCompletion({
       prompt: question + searchContext,
-      systemInstruction: MODES[mode].system,
+      systemInstruction,
       history,
     });
     const { text: cleanReply, followups } = extractFollowups(reply);
-    await db.query(
-      "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4)",
+    const assistantRow = await db.query(
+      "INSERT INTO messages (conversation_id, role, content, mode, sources) VALUES ($1, 'assistant', $2, $3, $4) RETURNING id",
       [conversationId, cleanReply, mode, JSON.stringify(sources)]
     );
     await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [conversationId]);
     console.log(`[chat] regenerate user=${req.user.id} conv=${conversationId} ${Date.now() - started}ms replyLen=${cleanReply.length}`);
-    res.json({ conversationId, reply: cleanReply, followups, sources, mode });
+    res.json({ conversationId, reply: cleanReply, followups, sources, mode,
+      messageId: assistantRow.rows[0].id, images });
   } catch (err) {
     console.error(`[chat] regenerate failed user=${req.user && req.user.id} ${Date.now() - started}ms: ${err.code || ''} ${err.message}`);
     if (err.code === 'GEMINI_NOT_CONFIGURED') {
@@ -422,6 +511,69 @@ router.post('/regenerate', async (req, res, next) => {
     }
     next(err);
   }
+});
+
+// POST /api/chat/feedback { conversationId, messageId?, content?, vote }
+// Like/dislike on a reply. vote 'up' | 'down' stores (or updates) the
+// feedback; vote 'none' removes it. message_key lets one row per user
+// cover both cases: the message id when given, otherwise
+// 'content:' + md5(content snippet).
+router.post('/feedback', async (req, res, next) => {
+  try {
+    const { conversationId, messageId, content, vote } = req.body;
+    if (!['up', 'down', 'none'].includes(vote)) {
+      return res.status(400).json({ error: 'invalid_vote', message: "Vote must be 'up', 'down' or 'none'." });
+    }
+    const db = getPool();
+    if (conversationId) {
+      const found = await db.query(
+        'SELECT id FROM conversations WHERE id = $1 AND user_id = $2',
+        [conversationId, req.user.id]
+      );
+      if (!found.rows.length) {
+        return res.status(404).json({ error: 'conversation_not_found', message: 'Conversation not found.' });
+      }
+    }
+    if (messageId) {
+      let msg;
+      if (conversationId) {
+        msg = await db.query(
+          'SELECT id FROM messages WHERE id = $1 AND conversation_id = $2',
+          [messageId, conversationId]
+        );
+      } else {
+        msg = await db.query(
+          `SELECT m.id FROM messages m JOIN conversations c ON c.id = m.conversation_id
+           WHERE m.id = $1 AND c.user_id = $2`,
+          [messageId, req.user.id]
+        );
+      }
+      if (!msg.rows.length) {
+        return res.status(404).json({ error: 'message_not_found', message: 'Message not found.' });
+      }
+    }
+    const snippet = String(content || '').slice(0, 500);
+    const messageKey = messageId
+      ? String(messageId)
+      : 'content:' + crypto.createHash('md5').update(snippet).digest('hex');
+    if (vote === 'none') {
+      await db.query(
+        'DELETE FROM message_feedback WHERE user_id = $1 AND message_key = $2',
+        [req.user.id, messageKey]
+      );
+      return res.json({ ok: true, vote: null });
+    }
+    await db.query(
+      `INSERT INTO message_feedback (user_id, message_id, conversation_id, content_snippet, vote, message_key)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       ON CONFLICT (user_id, message_key)
+       DO UPDATE SET vote = EXCLUDED.vote, content_snippet = EXCLUDED.content_snippet,
+                     message_id = EXCLUDED.message_id, conversation_id = EXCLUDED.conversation_id,
+                     updated_at = now()`,
+      [req.user.id, messageId || null, conversationId || null, snippet, vote, messageKey]
+    );
+    res.json({ ok: true, vote });
+  } catch (err) { next(err); }
 });
 
 module.exports = router;

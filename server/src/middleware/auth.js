@@ -39,7 +39,10 @@ async function getUserFromToken(token) {
   const db = getPool();
   const { rows } = await db.query(
     `SELECT u.id, u.email, u.name, u.birthday, u.age_confirmed, u.interests,
-            u.onboarding_done, u.created_at
+            u.onboarding_done, u.created_at,
+            u.nickname, u.custom_instructions, u.personality, u.app_language,
+            u.appearance, u.accent_color, u.visual_answers, u.homepage_suggestions,
+            u.location_enabled, u.reference_photos, u.memory_enabled, u.personalized
      FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = $1 AND s.expires_at > now()`,
     [hashToken(token)]

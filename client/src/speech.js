@@ -19,7 +19,34 @@ export function createRecognizer(lang = 'en-IN') {
   return rec
 }
 
-// Strip markdown/formatting so spoken text sounds natural.
+// Voice preferences (Settings → Voice): the voice name and speaking
+// speed the user picked. Stored on this device; the server never sees
+// them. Defaults: no fixed voice (best English voice), speed 1.
+export function getVoicePrefs() {
+  try {
+    const v = JSON.parse(localStorage.getItem('fulo_voice') || '{}')
+    return { voiceName: typeof v.voiceName === 'string' ? v.voiceName : '', rate: typeof v.rate === 'number' && v.rate > 0 ? v.rate : 1 }
+  } catch { return { voiceName: '', rate: 1 } }
+}
+export function saveVoicePrefs(prefs) {
+  try { localStorage.setItem('fulo_voice', JSON.stringify(prefs)) } catch {}
+}
+
+// Pick the speech voice: the user's saved voice first, then Google US
+// English, then any English voice.
+function pickVoice(synth) {
+  const voices = (synth && synth.getVoices()) || []
+  const prefs = getVoicePrefs()
+  if (prefs.voiceName) {
+    const named = voices.find((v) => v.name === prefs.voiceName)
+    if (named) return named
+  }
+  return (
+    voices.find((v) => /Google US English/i.test(v.name)) ||
+    voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('en')) ||
+    null
+  )
+}
 export function stripMarkdownForSpeech(text) {
   return String(text || '')
     .replace(/```[\s\S]*?```/g, ' ')
@@ -67,14 +94,7 @@ export function speakText(text, { onStart, onEnd } = {}) {
   const synth = window.speechSynthesis
   let cancelled = false
   let idx = 0
-  const pickVoice = () => {
-    const voices = synth.getVoices() || []
-    return (
-      voices.find((v) => /Google US English/i.test(v.name)) ||
-      voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('en')) ||
-      null
-    )
-  }
+  const pickVoiceHere = () => pickVoice(synth)
   const speakNext = () => {
     if (cancelled) return
     if (idx >= sentences.length) {
@@ -83,7 +103,8 @@ export function speakText(text, { onStart, onEnd } = {}) {
     }
     const u = new SpeechSynthesisUtterance(sentences[idx])
     u.lang = 'en-US'
-    const v = pickVoice()
+    u.rate = getVoicePrefs().rate
+    const v = pickVoiceHere()
     if (v) u.voice = v
     u.onstart = () => idx === 0 && onStart && onStart()
     u.onend = () => {
@@ -133,14 +154,7 @@ export function createLiveSpeaker({ onSpeakingChange, onDone } = {}) {
       onSpeakingChange && onSpeakingChange(v)
     }
   }
-  const pickVoice = () => {
-    const voices = (synth && synth.getVoices()) || []
-    return (
-      voices.find((v) => /Google US English/i.test(v.name)) ||
-      voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('en')) ||
-      null
-    )
-  }
+  const pickVoiceHere = () => pickVoice(synth)
   const pump = () => {
     if (stopped || busy) return
     const next = queue.shift()
@@ -156,7 +170,8 @@ export function createLiveSpeaker({ onSpeakingChange, onDone } = {}) {
     setSpeaking(true)
     const u = new SpeechSynthesisUtterance(next)
     u.lang = 'en-US'
-    const v = pickVoice()
+    u.rate = getVoicePrefs().rate
+    const v = pickVoiceHere()
     if (v) u.voice = v
     const done = () => {
       busy = false

@@ -1,5 +1,11 @@
 // Shared helpers for routes.
 function publicUser(user) {
+  let referencePhotos = [];
+  if (Array.isArray(user.reference_photos)) {
+    referencePhotos = user.reference_photos;
+  } else if (typeof user.reference_photos === 'string' && user.reference_photos) {
+    try { const parsed = JSON.parse(user.reference_photos); if (Array.isArray(parsed)) referencePhotos = parsed; } catch {}
+  }
   return {
     id: user.id,
     email: user.email,
@@ -9,6 +15,18 @@ function publicUser(user) {
     interests: user.interests || [],
     onboardingDone: user.onboarding_done,
     createdAt: user.created_at,
+    nickname: user.nickname || '',
+    customInstructions: user.custom_instructions || '',
+    memoryEnabled: user.memory_enabled !== false,
+    personalized: user.personalized !== false,
+    personality: user.personality || 'default',
+    appLanguage: user.app_language || 'system',
+    appearance: user.appearance || 'system',
+    accentColor: user.accent_color || 'blue',
+    visualAnswers: user.visual_answers !== false,
+    homepageSuggestions: user.homepage_suggestions !== false,
+    locationEnabled: user.location_enabled === true,
+    referencePhotos,
   };
 }
 

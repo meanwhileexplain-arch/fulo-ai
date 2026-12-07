@@ -9,18 +9,19 @@ const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { chatCompletion } = require('../lib/gemini');
 const { looksLikeNewsQuery, searchWeb, buildSearchContext } = require('../lib/search');
+const { buildUserContext } = require('../lib/userContext');
 const { REPLY_STYLE_WITH_FOLLOWUPS, extractFollowups } = require('../lib/replyStyle');
 
 const router = express.Router();
 router.use(requireAuth);
 
-// GET /api/conversations — newest first.
+// GET /api/conversations — pinned first, then newest.
 router.get('/', async (req, res, next) => {
   try {
     const db = getPool();
     const { rows } = await db.query(
-      `SELECT id, title, is_temp, created_at, updated_at FROM conversations
-       WHERE user_id = $1 ORDER BY updated_at DESC LIMIT 100`,
+      `SELECT id, title, is_temp, pinned, created_at, updated_at FROM conversations
+       WHERE user_id = $1 ORDER BY pinned DESC, updated_at DESC LIMIT 100`,
       [req.user.id]
     );
     res.json({ conversations: rows });
@@ -45,7 +46,7 @@ router.get('/:id', async (req, res, next) => {
   try {
     const db = getPool();
     const conv = await db.query(
-      'SELECT id, title, is_temp, created_at, updated_at FROM conversations WHERE id = $1 AND user_id = $2',
+      'SELECT id, title, is_temp, pinned, created_at, updated_at FROM conversations WHERE id = $1 AND user_id = $2',
       [req.params.id, req.user.id]
     );
     if (!conv.rows.length) return res.status(404).json({ error: 'not_found', message: 'Conversation not found.' });
@@ -122,6 +123,26 @@ router.post('/:id/branch', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// PUT /api/conversations/:id/pin { pinned: boolean } — pin or unpin.
+// Sets pinned_at when pinning, clears it when unpinning.
+router.put('/:id/pin', async (req, res, next) => {
+  try {
+    const pinned = req.body.pinned;
+    if (typeof pinned !== 'boolean') {
+      return res.status(400).json({ error: 'invalid_pinned', message: 'pinned must be true or false.' });
+    }
+    const db = getPool();
+    const { rows } = await db.query(
+      `UPDATE conversations
+       SET pinned = $1, pinned_at = CASE WHEN $1 THEN now() ELSE NULL END, updated_at = now()
+       WHERE id = $2 AND user_id = $3 RETURNING id, pinned`,
+      [pinned, req.params.id, req.user.id]
+    );
+    if (!rows.length) return res.status(404).json({ error: 'not_found', message: 'Conversation not found.' });
+    res.json({ conversation: rows[0] });
+  } catch (err) { next(err); }
+});
+
 // POST /api/conversations/:id/temp { message, mode? }
 // Temporary chat: a one-off reply that is NOT written to the DB at all —
 // neither the user's message nor the assistant's reply is stored. The
@@ -135,7 +156,7 @@ router.post('/:id/temp', async (req, res, next) => {
 
     let sources = [];
     let searchContext = '';
-    if (looksLikeNewsQuery(message)) {
+    if (req.body.forceSearch === true || looksLikeNewsQuery(message)) {
       sources = await searchWeb(message, 5);
       searchContext = buildSearchContext(sources);
     }
@@ -144,10 +165,13 @@ router.post('/:id/temp', async (req, res, next) => {
     // REPLY_STYLE — short for greetings, structured for long answers,
     // user's language) — they only skip saving, not the reply style.
     // Follow-up suggestions are stripped the same way as in normal chat.
+    // User context is nickname/personality/instructions only — temp
+    // chats are never personalised from stored memory.
+    const userContext = buildUserContext(req.user, [], undefined);
     const reply = await chatCompletion({
       prompt: message + searchContext,
       history: [],
-      systemInstruction: `You are Fulo.AI, a helpful AI assistant like ChatGPT. ${REPLY_STYLE_WITH_FOLLOWUPS}`,
+      systemInstruction: `You are Fulo.AI, a helpful AI assistant like ChatGPT. ${REPLY_STYLE_WITH_FOLLOWUPS}` + (userContext ? '\n' + userContext : ''),
     });
     const { text: cleanReply, followups } = extractFollowups(reply);
     console.log(`[chat] temp reply user=${req.user.id} ${Date.now() - started}ms replyLen=${cleanReply.length}`);

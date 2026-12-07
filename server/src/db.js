@@ -125,6 +125,48 @@ async function initDb() {
       PRIMARY KEY (user_id, plugin_id)
     );
   `);
+
+  // ChatGPT-parity profile / memory / feedback columns and tables.
+  // Idempotent ALTERs — safe to run on every boot.
+  await db.query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS nickname TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_instructions TEXT NOT NULL DEFAULT '';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS personality TEXT NOT NULL DEFAULT 'default';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS app_language TEXT NOT NULL DEFAULT 'system';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS appearance TEXT NOT NULL DEFAULT 'system';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS accent_color TEXT NOT NULL DEFAULT 'blue';
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS visual_answers BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS homepage_suggestions BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS location_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS reference_photos JSONB NOT NULL DEFAULT '[]'::jsonb;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS memory_enabled BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS personalized BOOLEAN NOT NULL DEFAULT TRUE;
+
+    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pinned BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS pinned_at TIMESTAMPTZ;
+
+    CREATE TABLE IF NOT EXISTS memories (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      content TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id);
+
+    CREATE TABLE IF NOT EXISTS message_feedback (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      message_id UUID NULL,
+      conversation_id UUID NULL,
+      content_snippet TEXT NOT NULL DEFAULT '',
+      vote TEXT NOT NULL CHECK (vote IN ('up', 'down')),
+      message_key TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      UNIQUE (user_id, message_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_feedback_user ON message_feedback(user_id);
+  `);
   console.log('[db] schema ready');
 
   // Self-healing cleanup, safe to run on every boot (idempotent): if a user

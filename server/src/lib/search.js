@@ -130,4 +130,47 @@ function buildSearchContext(sources) {
   return '\n\nUse these web results as your main source for current events, and cite them by number. If the results do not cover the question, say so briefly, then answer from your general knowledge and mark anything you are unsure about — do not refuse to answer.\nWeb results:\n' + formatSourcesForPrompt(sources);
 }
 
-module.exports = { looksLikeNewsQuery, searchWeb, formatSourcesForPrompt, buildSearchContext };
+// Image thumbnails for visual answers: Bing image search HTML carries
+// each result as "murl":"<direct image url>". Parse those out — no
+// API key needed. Returns up to maxResults direct http(s) image URLs,
+// deduped. On any failure returns [] — the caller sends sources without
+// images instead of failing the chat.
+function parseBingImages(html, maxResults = 3) {
+  const results = [];
+  const seen = new Set();
+  const re = /"murl":"([^"]+)"/g;
+  let m;
+  while ((m = re.exec(String(html || ''))) !== null) {
+    if (results.length >= maxResults) break;
+    let url = m[1]
+      .replace(/\\\//g, '/')
+      .replace(/\\u0026/g, '&')
+      .replace(/&amp;/g, '&');
+    if (!/^https?:\/\//i.test(url)) continue;
+    if (seen.has(url)) continue;
+    seen.add(url);
+    results.push(url);
+  }
+  return results;
+}
+
+async function searchImages(query, maxResults = 3) {
+  try {
+    const url = 'https://www.bing.com/images/search?q=' + encodeURIComponent(query);
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return [];
+    const html = await res.text();
+    return parseBingImages(html, maxResults);
+  } catch (err) {
+    console.error('[search] image search failed:', err.message);
+    return [];
+  }
+}
+
+module.exports = { looksLikeNewsQuery, searchWeb, formatSourcesForPrompt, buildSearchContext, searchImages, parseBingImages };

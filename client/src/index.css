@@ -23,7 +23,9 @@
   --menu-shadow: 0 8px 30px rgba(0, 0, 0, .15);
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  /* System appearance: follow the OS. An explicit Light choice on
+     <html data-theme="light"> opts out via the :not() below. */
+  html:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #212121;
     --sidebar: #171717;
@@ -42,6 +44,33 @@
     --menu-shadow: 0 8px 30px rgba(0, 0, 0, .5);
   }
 }
+/* Explicit Dark appearance (Settings → General → Appearance). */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #212121;
+  --sidebar: #171717;
+  --text: #ececec;
+  --muted: #b4b4b4;
+  --border: #2e2e2e;
+  --hover: #2a2a2a;
+  --active: #2f2f2f;
+  --bubble: #2f2f2f;
+  --composer: #2f2f2f;
+  --input: #2f2f2f;
+  --btn-bg: #ffffff;
+  --btn-ink: #000000;
+  --blue: #2f80ed;
+  --shadow: 0 2px 12px rgba(0, 0, 0, .4);
+  --menu-shadow: 0 8px 30px rgba(0, 0, 0, .5);
+}
+/* Accent colour (Settings → General → Accent color): recolours the
+   voice button, the blue Chat pill, links and primary actions. Blue is
+   the default, like ChatGPT. */
+html[data-accent="green"] { --accent: #16a34a; --blue: #16a34a; }
+html[data-accent="purple"] { --accent: #7c3aed; --blue: #7c3aed; }
+html[data-accent="orange"] { --accent: #ea580c; --blue: #ea580c; }
+html[data-accent="pink"] { --accent: #db2777; --blue: #db2777; }
+html[data-accent="teal"] { --accent: #0d9488; --blue: #0d9488; }
 html, body, #root { height: 100%; margin: 0; }
 body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--text); background: var(--bg); font-size: 15px; -webkit-font-smoothing: antialiased; }
 button { font: inherit; cursor: pointer; background: none; border: none; color: inherit; }
@@ -279,3 +308,55 @@ button.login-panel:hover { background: var(--hover); }
 .md table { border-collapse: collapse; width: 100%; margin: 12px 0; font-size: 14px; display: block; overflow-x: auto; }
 .md th, .md td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
 .md th { background: var(--bubble); font-weight: 600; }
+
+/* ---- ChatGPT-parity additions (Dec 2026) ---- */
+/* Settings / Customize list rows, like ChatGPT's mobile Settings. */
+.set-list { display: flex; flex-direction: column; gap: 12px; }
+.set-group { border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: var(--bg); }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; text-align: left; padding: 14px 16px; font-size: 15px; color: var(--text); border-bottom: 1px solid var(--border); }
+.set-row:last-child { border-bottom: none; }
+button.set-row:hover { background: var(--hover); }
+.set-row .sub { color: var(--muted); font-size: 13px; display: block; margin-top: 2px; }
+.set-row .val { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.set-note { color: var(--muted); font-size: 13px; line-height: 1.5; padding: 0 4px; }
+.avatar-circle { width: 64px; height: 64px; border-radius: 50%; background: var(--bubble); color: var(--text); display: inline-flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 600; flex-shrink: 0; }
+.accent-dot { width: 14px; height: 14px; border-radius: 50%; display: inline-block; }
+/* Pinned chats: a pin button on each sidebar chat row. */
+.chat-item .pin-btn { opacity: 0; flex-shrink: 0; padding: 2px 4px; border-radius: 6px; color: var(--muted); display: inline-flex; }
+.chat-item:hover .pin-btn, .chat-item.active .pin-btn, .chat-item .pin-btn.pinned { opacity: 1; }
+.chat-item .pin-btn.pinned { color: var(--text); }
+.chat-item.active { background: var(--active); }
+/* @ mention menu above the composer — same popover as the + menu. */
+.at-menu { position: absolute; bottom: calc(100% + 10px); left: 0; right: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--menu-shadow); padding: 6px; z-index: 30; max-height: 300px; overflow-y: auto; }
+.at-menu button { display: flex; width: 100%; text-align: left; padding: 9px 10px; border-radius: 8px; gap: 10px; font-size: 14px; color: var(--text); }
+.at-menu button:hover, .at-menu button.sel { background: var(--hover); }
+.at-menu small { display: block; color: var(--muted); font-size: 12px; }
+/* Inline image generation inside a chat. */
+.img-gen { display: flex; align-items: center; gap: 10px; padding: 6px 0; color: var(--text); font-size: 15px; }
+.img-gen .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--border); border-top-color: var(--text); animation: img-spin 1s linear infinite; flex-shrink: 0; }
+@keyframes img-spin { to { transform: rotate(360deg); } }
+.msg-image { max-width: 100%; border-radius: 12px; margin-top: 10px; display: block; }
+.img-actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.img-edit-box { display: flex; gap: 8px; margin-top: 10px; }
+.img-edit-box input { flex: 1; min-width: 0; padding: 9px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--input); color: var(--text); font-size: 14px; }
+/* Aspect-ratio chips shown in the composer while image mode is armed. */
+.aspect-row { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 4px 0; }
+.aspect-chip { border: 1px solid var(--border); border-radius: 999px; padding: 5px 11px; font-size: 13px; color: var(--text); background: transparent; }
+.aspect-chip.on { background: var(--btn-bg); color: var(--btn-ink); border-color: var(--btn-bg); }
+/* Attachment chip above the composer (photo / file attached to the next message). */
+.attach-row { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 4px 8px; }
+.attach-chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; background: var(--bubble); font-size: 13px; color: var(--text); max-width: 100%; }
+.attach-chip img { width: 36px; height: 36px; object-fit: cover; border-radius: 6px; }
+.attach-chip button { color: var(--muted); font-size: 16px; line-height: 1; padding: 2px 4px; }
+/* Visual answers: thumbnails under Sources. */
+.src-thumbs { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0 4px; }
+.src-thumbs img { width: 96px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border); }
+/* Images page tabs (Trending / Templates), like ChatGPT's Images page. */
+.img-tabs { display: flex; gap: 8px; margin: 4px 0 16px; }
+.img-tab { border: 1px solid var(--border); border-radius: 999px; padding: 8px 18px; font-size: 15px; font-weight: 600; color: var(--muted); background: transparent; }
+.img-tab.on { background: var(--btn-bg); color: var(--btn-ink); border-color: var(--btn-bg); }
+/* Reference photos in Settings. */
+.ref-photos { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+.ref-photos .ref { position: relative; }
+.ref-photos img { width: 84px; height: 84px; object-fit: cover; border-radius: 12px; border: 1px solid var(--border); }
+.ref-photos .ref button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; background: var(--btn-bg); color: var(--btn-ink); font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center; }

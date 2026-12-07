@@ -137,7 +137,7 @@ async function streamChat(body, { onToken, onMeta, onWake } = {}) {
             try { data = JSON.parse(dataLines.join('\n')) } catch { continue }
             if (event === 'meta') { if (data.sources) sources = data.sources; onMeta && onMeta(data) }
             else if (event === 'token') { gotToken = true; full += data.text || ''; onToken && onToken(data.text || '') }
-            else if (event === 'done') { return { reply: data.reply || full, followups: data.followups || [], sources: data.sources || sources, conversationId: data.conversationId, mode: data.mode } }
+            else if (event === 'done') { return { reply: data.reply || full, followups: data.followups || [], sources: data.sources || sources, conversationId: data.conversationId, mode: data.mode, messageId: data.messageId, memorySaved: data.memorySaved, images: data.images } }
             else if (event === 'error') {
               const err = new Error(data.message || 'The AI reply failed.')
               err.streamed = gotToken; err.partial = full
@@ -184,6 +184,15 @@ export const api = {
   updateProfile: (profile) => req('/user/profile', { method: 'POST', body: profile }),
   exportData: () => req('/user/export'),
   deleteAccount: () => req('/user/account', { method: 'DELETE' }),
+  // Memories — the facts Fulo.AI remembers about this user (Customize screen).
+  listMemories: async () => (await req('/user/memories')).memories || [],
+  addMemory: (content) => req('/user/memories', { method: 'POST', body: { content } }),
+  deleteMemory: (id) => req(`/user/memories/${id}`, { method: 'DELETE' }),
+  clearMemories: () => req('/user/memories', { method: 'DELETE' }),
+  // Like / dislike on an assistant reply (stored per message on the server).
+  sendFeedback: (conversationId, messageId, content, vote) => req('/chat/feedback', { method: 'POST', body: { conversationId, messageId, content, vote } }),
+  // Pin / unpin a conversation (server stores it per user).
+  pinChat: (id, pinned) => req(`/conversations/${id}/pin`, { method: 'PUT', body: { pinned } }),
   // Chat — real server routes only. The chat backend lives at /api/chat
   // (reply) and /api/conversations (list/read/create/delete/rename).
   // sendMessage wakes a sleeping free-tier instance and retries once on
@@ -196,6 +205,8 @@ export const api = {
     const body = { message }
     if (opts.mode) body.mode = opts.mode
     if (opts.conversationId) body.conversationId = opts.conversationId
+    if (opts.forceSearch) body.forceSearch = true
+    if (opts.timezone) body.timezone = opts.timezone
     if (opts.temporary) return reqWake('/conversations/new/temp', { method: 'POST', body, auth: true, timeoutMs: 300000 }, onWake)
     return reqWake('/chat', { method: 'POST', body, auth: true, timeoutMs: 300000 }, onWake)
   },
@@ -205,6 +216,8 @@ export const api = {
     const body = { message }
     if (opts.mode) body.mode = opts.mode
     if (opts.conversationId) body.conversationId = opts.conversationId
+    if (opts.forceSearch) body.forceSearch = true
+    if (opts.timezone) body.timezone = opts.timezone
     if (opts.temporary) body.temporary = true
     return streamChat(body, cbs)
   },

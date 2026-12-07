@@ -29,9 +29,9 @@ const fmtTime = (ts) => {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-function MessageActions({ msg, onShare, onCanvas, onRegenerate }) {
+function MessageActions({ msg, onShare, onCanvas, onRegenerate, onVote }) {
   const [copied, setCopied] = useState(false)
-  const [vote, setVote] = useState(null)
+  const [vote, setVote] = useState(msg.feedback || null)
   const [speaking, setSpeaking] = useState(false)
   const speakRef = React.useRef(null)
   const copy = async () => {
@@ -46,6 +46,13 @@ function MessageActions({ msg, onShare, onCanvas, onRegenerate }) {
       onEnd: () => { setSpeaking(false); speakRef.current = null },
     })
     if (speakRef.current) setSpeaking(true)
+  }
+  // Like / dislike is stored on the server (a real preference signal),
+  // not just a local highlight — tapping again removes the vote.
+  const castVote = (v) => {
+    const next = vote === v ? null : v
+    setVote(next)
+    onVote && onVote(msg.id, msg.content, next)
   }
   return (
     <div className="msg-actions">
@@ -70,10 +77,10 @@ function MessageActions({ msg, onShare, onCanvas, onRegenerate }) {
           <I d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5" />
         </button>
       )}
-      <button className={vote === 'up' ? 'on' : ''} onClick={() => setVote(vote === 'up' ? null : 'up')} title="Good response" aria-label="Good response">
+      <button className={vote === 'up' ? 'on' : ''} onClick={() => castVote('up')} title="Good response" aria-label="Good response">
         <I d="M7 21v-9m0 0l3.5-6.5c1.4 0 2.5 1 2.5 2.4L12.6 10H17a2 2 0 0 1 2 2.4l-1.2 5.6a2 2 0 0 1-2 1.6H7z M7 12H4.5A1.5 1.5 0 0 0 3 13.5v6A1.5 1.5 0 0 0 4.5 21H7" />
       </button>
-      <button className={vote === 'down' ? 'on' : ''} onClick={() => setVote(vote === 'down' ? null : 'down')} title="Bad response" aria-label="Bad response">
+      <button className={vote === 'down' ? 'on' : ''} onClick={() => castVote('down')} title="Bad response" aria-label="Bad response">
         <I d="M17 3v9m0 0l-3.5 6.5c-1.4 0-2.5-1-2.5-2.4L11.4 14H7a2 2 0 0 1-2-2.4l1.2-5.6a2 2 0 0 1 2-1.6H17z M17 12h2.5A1.5 1.5 0 0 0 21 10.5v-6A1.5 1.5 0 0 0 19.5 3H17" />
       </button>
     </div>
@@ -88,11 +95,13 @@ const conversationToMarkdown = (messages) => (messages || []).map((m) => {
   return `**${who}:** ${stripFollowupsMarker(m.content || '')}`
 }).join('\n\n')
 
-export default function MessageList({ messages, searching, onFollowup, onRegenerate, onEditUser, onOpenCanvas, isTemp }) {
+export default function MessageList({ messages, searching, onFollowup, onRegenerate, onEditUser, onOpenCanvas, isTemp, onVote, onImageEdit, onImageRetry }) {
   const [shareFor, setShareFor] = useState(null)
   const [editingIdx, setEditingIdx] = useState(null)
   const [editText, setEditText] = useState('')
   const [copiedChat, setCopiedChat] = useState(false)
+  const [imgEditFor, setImgEditFor] = useState(null)
+  const [imgEditText, setImgEditText] = useState('')
   const lastAsstIdx = (() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === 'assistant' && !messages[i].streaming) return i
@@ -118,6 +127,7 @@ export default function MessageList({ messages, searching, onFollowup, onRegener
             </div>
           ) : (
             <>
+              {m.photoUrl && <img src={m.photoUrl} alt="Attached photo" style={{ maxWidth: 220, borderRadius: 12, marginBottom: 6, alignSelf: 'flex-end' }} />}
               <div className="msg-user">{m.content}</div>
               <div className="msg-user-meta">
                 {fmtTime(m.createdAt) && <span className="msg-time">{fmtTime(m.createdAt)}</span>}
@@ -132,18 +142,36 @@ export default function MessageList({ messages, searching, onFollowup, onRegener
         </div>
       ) : (
         <div key={i} className="msg-asst">
-          {m.streaming && !m.content ? (
+          {m.imageGenerating ? (
+            <div className="img-gen" aria-label="Generating image"><span className="spin" /><span>{m.imageLabel || 'Making the first draft'}</span></div>
+          ) : m.streaming && !m.content ? (
             <div className="typing-dots" aria-label="Fulo.AI is typing"><span /><span /><span /></div>
           ) : (
             <div className="body"><Markdown text={stripFollowupsMarker(m.content)} />{m.streaming && <span className="stream-cursor" />}</div>
           )}
-          {m.imageUrl && <img src={m.imageUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12, marginTop: 10 }} />}
-          {!m.streaming && (
+          {m.imageUrl && <img src={m.imageUrl} alt="Generated" className="msg-image" />}
+          {m.imageUrl && !m.streaming && (
+            <div className="img-actions">
+              <button className="btn" onClick={() => { const a = document.createElement('a'); a.href = m.imageUrl; a.download = 'fulo-image.png'; a.click() }}>Download</button>
+              <button className="btn" onClick={() => { setImgEditFor(imgEditFor === i ? null : i); setImgEditText('') }}>Edit image</button>
+              {onImageRetry && <button className="btn" onClick={() => onImageRetry(i)}>Try again</button>}
+            </div>
+          )}
+          {imgEditFor === i && m.imageUrl && (
+            <div className="img-edit-box">
+              <input value={imgEditText} onChange={e => setImgEditText(e.target.value)} placeholder="Describe the change — e.g. make the sky more orange" aria-label="Edit this image"
+                onKeyDown={e => { if (e.key === 'Enter' && imgEditText.trim()) { onImageEdit && onImageEdit(i, imgEditText.trim()); setImgEditFor(null); setImgEditText('') } }} />
+              <button className="btn dark" disabled={!imgEditText.trim()} onClick={() => { onImageEdit && onImageEdit(i, imgEditText.trim()); setImgEditFor(null); setImgEditText('') }}>Send</button>
+            </div>
+          )}
+          {m.imageError && <div><p className="note">{m.imageError}</p>{onImageRetry && <button className="btn" style={{ marginTop: 8 }} onClick={() => onImageRetry(i)}>Try again</button>}</div>}
+          {!m.streaming && !m.imageGenerating && (
             <MessageActions
               msg={{ ...m, content: stripFollowupsMarker(m.content) }}
               onShare={() => setShareFor(shareFor === i ? null : i)}
               onCanvas={hasCanvasContent(m.content) && onOpenCanvas ? () => onOpenCanvas(m.content) : null}
               onRegenerate={i === lastAsstIdx && onRegenerate && !isTemp ? onRegenerate : null}
+              onVote={onVote}
             />
           )}
           {fmtTime(m.createdAt) && !m.streaming && <div className="msg-time">{fmtTime(m.createdAt)}</div>}
@@ -154,9 +182,15 @@ export default function MessageList({ messages, searching, onFollowup, onRegener
             </div>
           )}
           {m.sources && m.sources.length > 0 && (
-            <div className="sources"><b>Sources</b><ul>{m.sources.map((s, j) => (
-              <li key={j}>{s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.title || s.url}</a> : (s.title || s)}</li>
-            ))}</ul></div>
+            <div className="sources"><b>Sources</b>
+              {m.sources.some(s => s.image) && (
+                <div className="src-thumbs">{m.sources.filter(s => s.image).map((s, j) => (
+                  <a key={j} href={s.url} target="_blank" rel="noreferrer"><img src={s.image} alt={s.title || 'Source image'} loading="lazy" /></a>
+                ))}</div>
+              )}
+              <ul>{m.sources.map((s, j) => (
+                <li key={j}>{s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.title || s.url}</a> : (s.title || s)}</li>
+              ))}</ul></div>
           )}
           {i === lastAsstIdx && Array.isArray(m.followups) && m.followups.length > 0 && (
             <div className="followups">

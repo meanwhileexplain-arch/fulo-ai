@@ -25,13 +25,27 @@ const ICONS = {
   projects: <I d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />,
   explore: <I d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zm3.5-12.5L12 12l-3.5 3.5L12 12l3.5-3.5z" />,
   tasks: <I d="M5 12.5l4.5 4.5L19 7.5" />,
+  customize: <I d="M12 3a9 9 0 1 0 9 9M12 3v3m0 0l-2-2m2 2l2-2" />,
+  pin: <I d="M9 4h6l-1 7 3 3v2H7v-2l3-3-1-7z M12 16v5" />,
 }
 
-export default function Sidebar({ open, view, onNavigate, onCloseSidebar, chats, activeChatId, onSelectChat, onNewChat, user, onLogin, showPlans }) {
+export default function Sidebar({ open, view, onNavigate, onCloseSidebar, chats, activeChatId, onSelectChat, onNewChat, user, onLogin, showPlans, pinnedIds, onTogglePin }) {
   const item = (id, icon, label) => (
     <button key={id} className={`side-item ${view === id ? 'active' : ''}`} onClick={() => onNavigate(id)}>
       <span className="ico">{ICONS[icon]}</span>{label}
     </button>
+  )
+  const pinned = (chats || []).filter(c => pinnedIds && pinnedIds[c.id])
+  const unpinned = (chats || []).filter(c => !(pinnedIds && pinnedIds[c.id]))
+  const chatRow = (c) => (
+    <div key={c.id} className={`chat-item ${c.id === activeChatId ? 'active' : ''}`} onContextMenu={(e) => { e.preventDefault(); onTogglePin && onTogglePin(c) }}>
+      <button style={{ flex: 1, minWidth: 0, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} onClick={() => onSelectChat(c.id)}>
+        <span>{c.title || 'New chat'}</span>
+      </button>
+      <button className={`pin-btn ${pinnedIds && pinnedIds[c.id] ? 'pinned' : ''}`} title={pinnedIds && pinnedIds[c.id] ? 'Unpin chat' : 'Pin chat'} aria-label={pinnedIds && pinnedIds[c.id] ? 'Unpin chat' : 'Pin chat'} onClick={(e) => { e.stopPropagation(); onTogglePin && onTogglePin(c) }}>
+        <span style={{ width: 16, height: 16, display: 'inline-flex' }}>{ICONS.pin}</span>
+      </button>
+    </div>
   )
   return (
     <aside className={`sidebar ${open ? '' : 'closed'}`} aria-label="Sidebar">
@@ -48,17 +62,18 @@ export default function Sidebar({ open, view, onNavigate, onCloseSidebar, chats,
         {item('help', 'help', 'Help')}
         {item('research', 'research', 'Deep research')}
         {item('settings', 'settings', 'Settings')}
+        {item('customize', 'customize', 'Customize')}
         {item('video', 'video', 'Video')}
         {item('projects', 'projects', 'Projects')}
         {item('explore', 'explore', 'Explore')}
         {item('tasks', 'tasks', 'Tasks')}
+        {pinned.length > 0 && <>
+          <div className="side-section">Pinned</div>
+          {pinned.map(chatRow)}
+        </>}
         <div className="side-section">Chats</div>
         {chats.length === 0 && <div style={{ padding: '4px 10px', color: 'var(--muted)', fontSize: 13 }}>No chats yet</div>}
-        {chats.map(c => (
-          <button key={c.id} className="chat-item" onClick={() => onSelectChat(c.id)}>
-            <span>{c.title || 'New chat'}</span>
-          </button>
-        ))}
+        {unpinned.map(chatRow)}
         <div style={{ flex: 1 }} />
       </nav>
       {!user && (
@@ -74,7 +89,10 @@ export default function Sidebar({ open, view, onNavigate, onCloseSidebar, chats,
           </div>
         </>
       )}
-      {user && <button className="login-panel" style={{ textAlign: 'left', width: '100%', cursor: 'pointer' }} title="Account settings" onClick={() => onNavigate('settings')}><b style={{ fontSize: 14 }}>{user.name || user.email}</b><p>{user.email}</p></button>}
+      {user && <button className="login-panel" style={{ textAlign: 'left', width: '100%', cursor: 'pointer', display: 'flex', gap: 10, alignItems: 'center' }} title="Account settings" onClick={() => onNavigate('settings')}>
+        <span className="avatar-circle" style={{ width: 36, height: 36, fontSize: 14 }}>{(user.name || user.email || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
+        <span style={{ minWidth: 0 }}><b style={{ fontSize: 14, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name || user.email}</b><span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.email}</span></span>
+      </button>}
     </aside>
   )
 }
