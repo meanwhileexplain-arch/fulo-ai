@@ -212,6 +212,9 @@ export default function AuthFlow({ onDone, onCancel }) {
       <p style={{ marginTop: 20, color: 'var(--muted)', fontSize: 13 }}>
         <a href="#terms">Terms</a> &nbsp;|&nbsp; <a href="#privacy">Privacy</a>
       </p>
+      <p style={{ marginTop: 16, color: 'var(--muted)', fontSize: 13, lineHeight: 1.6 }}>
+        Fulo.AI is a free, unlimited AI chat — ask anything, create images, use voice. Built by Sahil Khan (<a href="https://www.instagram.com/is4hiil" target="_blank" rel="noreferrer">@is4hiil</a>). <a href="/about.html">What is Fulo.AI?</a>
+      </p>
       <p><button onClick={onCancel}>← Back to Fulo.AI</button></p>
     </div>
   )

@@ -1,6 +1,14 @@
-# Fulo.AI — Deployment Guide
+# Fulo.AI — Free, Unlimited AI Chat (ChatGPT & Claude Alternative)
 
-**Fulo.AI** is Jeri's AI chat app, like ChatGPT: sign up, chat about anything, search the web, generate images, edit a photo with the same face, save chats in projects, and set scheduled tasks. It is **free for users, with no paid plans and no usage cap** — exactly the same Fulo.AI as the demo inside Muse, only now it lives on a public link so anyone can use it.
+**Fulo.AI is a free, unlimited AI chat — like ChatGPT and Claude — for chatting, writing, learning, coding, generating images and voice. Free for lifetime, no daily limits, no card needed.**
+
+Chat about anything, search the web with sources, generate images in 25 styles, edit a photo keeping the same face, use full-screen voice mode, run deep research, and save chats in projects with scheduled tasks. It is **free for users, with no paid plans and no usage cap** — sign up with email and OTP, and your chats stay private to your account.
+
+**Live:** https://fulo-ai.onrender.com — **Built by Sahil Khan — Instagram [@is4hiil](https://www.instagram.com/is4hiil)**
+
+---
+
+## Deployment Guide
 
 This guide takes you from this folder to a free public link, step by step. No custom domain, no payment, no coding needed from you — only creating free accounts and copying/pasting keys.
 
