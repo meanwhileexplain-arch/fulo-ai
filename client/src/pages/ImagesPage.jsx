@@ -204,6 +204,7 @@ export default function ImagesPage({ onRequireAuth, toast, user }) {
       </div>
       {result?.image?.dataUrl && <div>
         <img src={result.image.dataUrl} alt="Generated" style={{ maxWidth: '100%', borderRadius: 12 }} />
+        {result?.note && <p className="note" style={{ marginTop: 10 }}>{result.note}</p>}
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
           <button className="btn dark" onClick={download}>Download image</button>
           <button className="btn" onClick={() => generate(lastPrompt)}>Try again</button>

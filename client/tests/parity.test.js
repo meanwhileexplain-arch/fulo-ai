@@ -112,6 +112,17 @@ test('Message list has image actions, vote wiring and source thumbnails', () => 
   }
 })
 
+test('Pollinations fallback note is shown (Images page + inline chat)', () => {
+  const page = src('src/pages/ImagesPage.jsx')
+  assert.ok(page.includes('result?.note'), 'Images page must show the fallback note')
+  const app = src('src/App.jsx')
+  assert.ok(app.includes('data?.note'), 'inline chat must include the fallback note in the reply')
+  const route = src('server/src/routes/images.js')
+  assert.ok(route.includes('generateImageWithFallback'), 'generate route must use the fallback')
+  assert.ok(route.includes('POLLINATIONS_BUSY'), 'generate route must handle the busy free service')
+  assert.ok(route.includes("provider: img.provider"), 'generate route must report the provider')
+})
+
 test('App keeps the locked decisions: free/unlimited, login wall, welcome text', () => {
   const app = src('src/App.jsx')
   assert.ok(app.includes('const PLANS_ENABLED = false'), 'plans must stay hidden')

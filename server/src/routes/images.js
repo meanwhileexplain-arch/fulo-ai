@@ -1,12 +1,18 @@
 // Images: style presets, prompt expansion, generation and same-face editing.
 // Generation/editing call the Gemini image model chain in lib/gemini
 // (gemini-3-pro-image → gemini-3.1-flash-image → gemini-2.5-flash-image).
+// When every Gemini image model fails, /generate falls back ONCE to the
+// free Pollinations.ai endpoint (lib/pollinations.js — no key, no signup;
+// lower resolution, small pollinations.ai mark in the corner, ~1 image
+// per 45s shared across all users). Same-face EDIT stays on Gemini only
+// (Pollinations is text-to-image, it takes no photo input).
 // If it is not configured, the routes return an honest 503 — never a fake or
 // stock image. Free and UNLIMITED — no daily image cap (confirmed 2026-12-06).
 const express = require('express');
 const multer = require('multer');
 const { requireAuth } = require('../middleware/auth');
 const { generateImage, editImage, IMAGE_ASPECT_RATIOS } = require('../lib/gemini');
+const { generateImageWithFallback } = require('../lib/pollinations');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -97,6 +103,11 @@ function imageError(err, res, next) {
 
 // POST /api/images/generate { prompt, style?, aspectRatio? }
 // Returns { image: { mimeType, dataUrl } } — the client displays the data URL.
+// Provider order: Gemini chain first; Pollinations (free, no key) only
+// when every Gemini image model fails. The response shape is identical
+// either way, plus provider ('gemini' | 'pollinations') and, for the
+// fallback, an honest note about the lower resolution and the small
+// pollinations.ai mark — the client shows it under the image.
 router.post('/generate', async (req, res, next) => {
   try {
     const prompt = String(req.body.prompt || '').trim();
@@ -105,10 +116,29 @@ router.post('/generate', async (req, res, next) => {
     const aspectRatio = IMAGE_ASPECT_RATIOS.includes(req.body.aspectRatio) ? req.body.aspectRatio : undefined;
 
     const brief = expandPrompt(prompt, req.body.style, aspectRatio);
-    const img = await generateImage({ prompt: brief, aspectRatio });
+    let img;
+    try {
+      img = await generateImageWithFallback({ prompt: brief, aspectRatio, primary: generateImage });
+    } catch (err) {
+      // Both providers failed. A busy free service (402 rate limit / 503
+      // service limit) gets its own honest message — the user just waits
+      // a few seconds and taps Try again. Anything else falls through to
+      // the original Gemini error, so a quota failure still says so.
+      if (err.code === 'POLLINATIONS_BUSY') {
+        return res.status(429).json({
+          error: 'image_busy',
+          message: 'The free image service is busy right now — too many images at once. Please try again in a few seconds.',
+          retryAfter: err.retryAfter || 45,
+        });
+      }
+      return imageError(err.primaryErr || err, res, next);
+    }
+    const isFallback = img.provider === 'pollinations';
     res.json({
       image: { mimeType: img.mimeType, dataUrl: `data:${img.mimeType};base64,${img.base64}` },
       expandedPrompt: brief,
+      provider: img.provider,
+      ...(isFallback ? { note: 'Made with the free image service — lower resolution, with a small pollinations.ai mark in the corner.' } : {}),
     });
   } catch (err) {
     imageError(err, res, next);

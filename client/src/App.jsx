@@ -446,7 +446,7 @@ export default function App() {
       const fullUrl = data?.image?.dataUrl
       const smallUrl = fullUrl ? await downscaleDataUrl(fullUrl) : null
       update(c => ({ ...c, messages: c.messages.map((m, i) => i === asstIdx ? {
-        role: 'assistant', content: isEdit ? 'Here is the edited image — same face kept, only the change you asked for was applied.' : 'Here is your image:',
+        role: 'assistant', content: isEdit ? 'Here is the edited image — same face kept, only the change you asked for was applied.' : (data?.note ? `Here is your image. ${data.note}` : 'Here is your image:'),
         imageUrl: smallUrl, imageDataUrl: smallUrl, imagePrompt: text, imageEditRef: isEdit ? editRef : null, createdAt: Date.now(),
       } : m) }))
     } catch (e) {
