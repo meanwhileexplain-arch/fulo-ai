@@ -124,6 +124,7 @@ router.post('/generate', async (req, res, next) => {
       // service limit) gets its own honest message — the user just waits
       // a few seconds and taps Try again. Anything else falls through to
       // the original Gemini error, so a quota failure still says so.
+      console.error(`[images] generate failed err=${err.code || 'unknown'} primary=${(err.primaryErr && err.primaryErr.code) || '-'}`)
       if (err.code === 'POLLINATIONS_BUSY') {
         return res.status(429).json({
           error: 'image_busy',

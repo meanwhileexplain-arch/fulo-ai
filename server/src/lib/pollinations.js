@@ -52,6 +52,13 @@ function buildPollinationsUrl(prompt, aspectRatio, seed) {
   return `${POLLINATIONS_BASE}/${encodeURIComponent(prompt)}?${params.toString()}`
 }
 
+// One-line failure log: code + HTTP status + retry-after. Never logs the
+// prompt, keys or image data — only the failure shape, so a later quota/busy
+// incident is diagnosable from Render logs alone.
+function logPollinationsError(err) {
+  console.error(`[pollinations] error code=${err.code || 'unknown'} status=${err.status != null ? err.status : '-'} retryAfter=${err.retryAfter != null ? err.retryAfter : '-'}`)
+}
+
 // Fetch one image from Pollinations. Returns { mimeType, base64 }.
 // Throws an error with code POLLINATIONS_BUSY (402 rate limit or 503
 // service limit — retryAfter seconds when the service gives one) or
@@ -61,10 +68,12 @@ async function fetchPollinationsImage({ prompt, aspectRatio, seed, fetchFn } = {
   if (!text) {
     const err = new Error('Empty prompt.')
     err.code = 'POLLINATIONS_ERROR'
+    logPollinationsError(err)
     throw err
   }
   const doFetch = fetchFn || fetch
   const url = buildPollinationsUrl(text, aspectRatio, seed)
+  console.log(`[pollinations] fetch start aspect=${aspectRatio || 'default'} promptLen=${text.length}`)
   let res
   try {
     res = await doFetch(url, { signal: AbortSignal.timeout(90000) })
@@ -72,8 +81,11 @@ async function fetchPollinationsImage({ prompt, aspectRatio, seed, fetchFn } = {
     const err = new Error('The free image service could not be reached.')
     err.code = 'POLLINATIONS_ERROR'
     err.cause = e
+    logPollinationsError(err)
     throw err
   }
+  const respContentType = (res.headers && res.headers.get && res.headers.get('content-type')) || ''
+  console.log(`[pollinations] response status=${res.status} contentType=${respContentType || '-'}`)
   if (res.status === 402 || res.status === 503) {
     let retryAfter = res.status === 402 ? 45 : 10
     try {
@@ -84,24 +96,30 @@ async function fetchPollinationsImage({ prompt, aspectRatio, seed, fetchFn } = {
     err.code = 'POLLINATIONS_BUSY'
     err.retryAfter = retryAfter
     err.status = res.status
+    logPollinationsError(err)
     throw err
   }
   if (!res.ok) {
     const err = new Error(`The free image service failed (${res.status}).`)
     err.code = 'POLLINATIONS_ERROR'
     err.status = res.status
+    logPollinationsError(err)
     throw err
   }
-  const contentType = (res.headers && res.headers.get && res.headers.get('content-type')) || ''
+  const contentType = respContentType
   if (!/^image\//i.test(contentType)) {
     const err = new Error('The free image service did not return an image.')
     err.code = 'POLLINATIONS_ERROR'
+    err.status = res.status
+    logPollinationsError(err)
     throw err
   }
   const buf = Buffer.from(await res.arrayBuffer())
   if (!buf.length) {
     const err = new Error('The free image service returned an empty image.')
     err.code = 'POLLINATIONS_ERROR'
+    err.status = res.status
+    logPollinationsError(err)
     throw err
   }
   return { mimeType: 'image/jpeg', base64: buf.toString('base64') }
@@ -115,15 +133,19 @@ async function fetchPollinationsImage({ prompt, aspectRatio, seed, fetchFn } = {
 async function generateImageWithFallback({ prompt, aspectRatio, primary }) {
   try {
     const img = await primary({ prompt, aspectRatio })
+    console.log('[pollinations] outcome provider=gemini')
     return { ...img, provider: 'gemini' }
   } catch (primaryErr) {
+    console.log(`[pollinations] primary failed code=${primaryErr.code || 'unknown'}, trying fallback`)
     let img
     try {
       img = await fetchPollinationsImage({ prompt, aspectRatio })
     } catch (polErr) {
       polErr.primaryErr = primaryErr
+      console.error(`[pollinations] outcome both-failed primary=${primaryErr.code || 'unknown'} fallback=${polErr.code || 'unknown'}`)
       throw polErr
     }
+    console.log('[pollinations] outcome provider=pollinations')
     return { ...img, provider: 'pollinations' }
   }
 }
