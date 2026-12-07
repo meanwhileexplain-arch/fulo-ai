@@ -176,7 +176,16 @@ export default function App() {
     return () => { cancelled = true }
   }, [user?.id])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(''), 3500); return () => clearTimeout(t) }, [toast])
-  useEffect(() => { if (user) api.me().then(d => d.user && setUser(d.user)).catch(() => {}) }, [])
+  // Verify the saved session on load: a 401 means the token expired or
+  // was revoked, so the stale local user is cleared and the login wall
+  // shows. Any other failure (cold server, network) keeps the user —
+  // the server may just be waking up.
+  useEffect(() => {
+    if (!user) return
+    api.me().then(d => { if (d.user) setUser(d.user) }).catch((e) => {
+      if (e && e.status === 401) { setToken(''); setUser(null); localStorage.removeItem('fulo_user') }
+    })
+  }, [])
   // First login after signup — and the first login of an older account
   // that never saw it: open the welcome conversation so the welcome
   // message is SEEN immediately, without hunting in the sidebar. Exactly
@@ -530,6 +539,19 @@ export default function App() {
     setToast(item?.label ? `${item.label} selected.` : '')
   }
   const filteredChats = chats.filter(c => (c.title || '').toLowerCase().includes(searchQ.toLowerCase()))
+
+  // LOGIN WALL (locked): no guest chat, no guest browsing. A logged-out
+  // visitor sees ONLY the login/signup screen — no sidebar, no chat home,
+  // no composer, no starter chips, no chats list, no "Get responses
+  // tailored to you" block. The full app appears only after a successful
+  // login (handleAuthDone sets the user), and the welcome message still
+  // auto-opens exactly once on first login via the effect above.
+  if (!user) return (
+    <div className="app" style={{ display: 'block', overflow: 'auto' }}>
+      <AuthFlow onDone={handleAuthDone} onCancel={() => {}} hideBack />
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
 
   if (authOpen) return (
     <div className="app" style={{ display: 'block', overflow: 'auto' }}>

@@ -33,7 +33,7 @@ const MicrosoftIcon = () => (
   </svg>
 )
 
-export default function AuthFlow({ onDone, onCancel }) {
+export default function AuthFlow({ onDone, onCancel, hideBack }) {
   const [step, setStep] = useState('email') // email | otp | onboard
   const [email, setEmail] = useState('')
   const [emailErr, setEmailErr] = useState('')
@@ -152,7 +152,7 @@ export default function AuthFlow({ onDone, onCancel }) {
       {waking && <p className="note">Waking up the server — this can take a few seconds…</p>}
       <button className="btn dark" style={{ width: '100%' }} disabled={busy} onClick={verify}>Verify</button>
       <p style={{ marginTop: 16 }}><button onClick={sendOtp}>Resend code</button> · <button onClick={() => setStep('email')}>Change email</button></p>
-      <p><button onClick={onCancel}>← Back</button></p>
+      {!hideBack && <p><button onClick={onCancel}>← Back</button></p>}
     </div>
   )
   if (step === 'onboard') {
@@ -215,7 +215,7 @@ export default function AuthFlow({ onDone, onCancel }) {
       <p style={{ marginTop: 16, color: 'var(--muted)', fontSize: 13, lineHeight: 1.6 }}>
         Fulo.AI is a free, unlimited AI chat — ask anything, create images, use voice. Built by Sahil Khan (<a href="https://www.instagram.com/is4hiil" target="_blank" rel="noreferrer">@is4hiil</a>). <a href="/about.html">What is Fulo.AI?</a>
       </p>
-      <p><button onClick={onCancel}>← Back to Fulo.AI</button></p>
+      {!hideBack && <p><button onClick={onCancel}>← Back to Fulo.AI</button></p>}
     </div>
   )
 }

@@ -4,9 +4,8 @@ import { Logo } from './Logo.jsx'
 // Sidebar, ordered like ChatGPT's: Search chats, New chat, Images, Plugins,
 // Help, "Deep research", Settings — then the Fulo.AI extras (Video,
 // Projects, Explore, Tasks) and the chat list. No plans anywhere: Fulo.AI
-// is free and unlimited. Logged out, the bottom panel is ChatGPT's
-// "Get responses tailored to you" panel with a Log in button. Logged in,
-// the account sits at the bottom.
+// is free and unlimited. The sidebar only renders after login (the login
+// wall in App.jsx) — there is no logged-out panel here.
 const I = ({ d, filled }) => (
   <svg viewBox="0 0 24 24" fill={filled ? 'currentColor' : 'none'} stroke={filled ? 'none' : 'currentColor'} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={d} />
@@ -76,19 +75,6 @@ export default function Sidebar({ open, view, onNavigate, onCloseSidebar, chats,
         {unpinned.map(chatRow)}
         <div style={{ flex: 1 }} />
       </nav>
-      {!user && (
-        <>
-          <div className="login-panel">
-            <b style={{ fontSize: 14 }}>Get responses tailored to you</b>
-            <p>Log in to get answers based on saved chats, plus create images and upload files.</p>
-            <button className="btn panel" onClick={onLogin}>Log in</button>
-          </div>
-          <div className="side-bottom">
-            <button className="chat-fab" onClick={onNewChat}><span className="ico">{ICONS.pencil}</span>Chat</button>
-            <button className="gear-btn" title="Settings" aria-label="Settings" onClick={() => onNavigate('settings')}>{ICONS.settings}</button>
-          </div>
-        </>
-      )}
       {user && <button className="login-panel" style={{ textAlign: 'left', width: '100%', cursor: 'pointer', display: 'flex', gap: 10, alignItems: 'center' }} title="Account settings" onClick={() => onNavigate('settings')}>
         <span className="avatar-circle" style={{ width: 36, height: 36, fontSize: 14 }}>{(user.name || user.email || '?').trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}</span>
         <span style={{ minWidth: 0 }}><b style={{ fontSize: 14, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.name || user.email}</b><span style={{ fontSize: 12, color: 'var(--muted)', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{user.email}</span></span>

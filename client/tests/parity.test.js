@@ -134,3 +134,28 @@ test('App keeps the locked decisions: free/unlimited, login wall, welcome text',
   assert.ok(!all.includes('Codex'), 'Codex is out of scope and must not appear')
   assert.ok(!all.includes('Wallet'), 'Wallet is out of scope and must not appear')
 })
+
+test('Login wall: logged out shows ONLY the login/signup screen', () => {
+  const app = src('src/App.jsx')
+  // The logged-out gate exists and comes BEFORE any sidebar/chat render.
+  const gateIdx = app.indexOf('if (!user) return')
+  assert.ok(gateIdx > -1, 'logged-out gate missing in App')
+  const sidebarIdx = app.indexOf('<Sidebar')
+  assert.ok(sidebarIdx > gateIdx, 'sidebar must render only after the logged-out gate')
+  const heroIdx = app.indexOf('Where should we begin?')
+  assert.ok(heroIdx > gateIdx, 'chat home must render only after the logged-out gate')
+  assert.ok(app.includes('<AuthFlow onDone={handleAuthDone} onCancel={() => {}} hideBack />'), 'logged-out screen must be AuthFlow with no back button')
+  // An expired/stale saved session is cleared on a 401 (other failures keep the user — cold server).
+  assert.ok(app.includes('e.status === 401'), 'stale session must be cleared on 401')
+  // The sidebar has no logged-out panel left at all.
+  const sidebar = src('src/components/Sidebar.jsx')
+  assert.ok(!sidebar.includes('Get responses tailored to you'), 'logged-out sidebar panel must be gone')
+  assert.ok(!sidebar.includes('chat-fab'), 'logged-out Chat pill must be gone')
+  // AuthFlow hides its Back buttons when it is the whole logged-out screen.
+  const auth = src('src/components/AuthFlow.jsx')
+  assert.ok(auth.includes('hideBack'), 'AuthFlow must support hideBack')
+  assert.ok(auth.includes('!hideBack'), 'Back buttons must be conditional on hideBack')
+  // The welcome auto-open-once behaviour is untouched by the gate.
+  assert.ok(app.includes('hasSeenWelcome'), 'welcome-once tracking must stay')
+  assert.ok(app.includes('markWelcomeSeen'), 'welcome-once marking must stay')
+})
