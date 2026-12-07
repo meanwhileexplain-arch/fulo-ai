@@ -108,4 +108,17 @@ function formatSourcesForPrompt(sources) {
     .join('\n');
 }
 
-module.exports = { looksLikeNewsQuery, searchWeb, formatSourcesForPrompt };
+// The extra instruction appended to a news / current-event question.
+// The web results are the MAIN source and must be cited — but they are
+// not the ONLY source. The old wording ("Use ONLY these web results… if
+// the results do not cover the question, say so instead of guessing")
+// made the model refuse to answer whenever Bing returned thin or
+// off-topic results, so news questions got a refusal instead of an
+// answer. Now it answers from general knowledge when the results fall
+// short, and says plainly what it is unsure about.
+function buildSearchContext(sources) {
+  if (!sources || !sources.length) return '';
+  return '\n\nUse these web results as your main source for current events, and cite them by number. If the results do not cover the question, say so briefly, then answer from your general knowledge and mark anything you are unsure about — do not refuse to answer.\nWeb results:\n' + formatSourcesForPrompt(sources);
+}
+
+module.exports = { looksLikeNewsQuery, searchWeb, formatSourcesForPrompt, buildSearchContext };

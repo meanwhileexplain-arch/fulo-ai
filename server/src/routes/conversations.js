@@ -8,7 +8,7 @@ const express = require('express');
 const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { chatCompletion } = require('../lib/gemini');
-const { looksLikeNewsQuery, searchWeb } = require('../lib/search');
+const { looksLikeNewsQuery, searchWeb, buildSearchContext } = require('../lib/search');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -133,13 +133,17 @@ router.post('/:id/temp', async (req, res, next) => {
     if (!message) return res.status(400).json({ error: 'empty_message', message: 'Please type a message.' });
 
     let sources = [];
-    if (looksLikeNewsQuery(message)) sources = await searchWeb(message, 5);
+    let searchContext = '';
+    if (looksLikeNewsQuery(message)) {
+      sources = await searchWeb(message, 5);
+      searchContext = buildSearchContext(sources);
+    }
 
     // Temp chats get the same ChatGPT-style reply instruction as normal
     // chats (short for greetings, structured for long answers, user's
     // language) — they only skip saving, not the reply style.
     const reply = await chatCompletion({
-      prompt: message,
+      prompt: message + searchContext,
       history: [],
       systemInstruction: 'You are Fulo.AI, a helpful AI assistant like ChatGPT. Answer like ChatGPT: lead with the direct answer first, then add detail only if needed. Match the reply length to the question — a greeting or a simple question gets 1–2 short lines, never a paragraph. For longer answers, use short paragraphs, **bold** key terms, and bullet or numbered lists instead of one long block of text, with a blank line between sections. Write in a natural, conversational tone. Always reply in the user\'s language: Hinglish questions get Hinglish replies, English gets English, and so on. Never pad with filler, never repeat the question, and never add a long closing paragraph the user did not ask for.',
     });
@@ -152,6 +156,24 @@ router.post('/:id/temp', async (req, res, next) => {
       return res.status(503).json({
         error: 'ai_not_configured',
         message: 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server.',
+      });
+    }
+    if (err.code === 'GEMINI_BLOCKED') {
+      return res.status(422).json({
+        error: 'reply_blocked',
+        message: "I couldn't answer that one — please try asking it in a different way.",
+      });
+    }
+    if (err.code === 'GEMINI_BAD_REQUEST') {
+      return res.status(400).json({
+        error: 'bad_request',
+        message: "That message couldn't be processed — please try a shorter or different message.",
+      });
+    }
+    if (err.code === 'GEMINI_ERROR') {
+      return res.status(503).json({
+        error: 'ai_busy',
+        message: "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment.",
       });
     }
     next(err);

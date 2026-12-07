@@ -8,7 +8,7 @@ const express = require('express');
 const { getPool } = require('../db');
 const { requireAuth } = require('../middleware/auth');
 const { chatCompletion, streamChatCompletion } = require('../lib/gemini');
-const { looksLikeNewsQuery, searchWeb, formatSourcesForPrompt } = require('../lib/search');
+const { looksLikeNewsQuery, searchWeb, buildSearchContext } = require('../lib/search');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -33,6 +33,23 @@ const MODES = {
 function titleFromMessage(text) {
   const t = String(text).trim().replace(/\s+/g, ' ');
   return t.length > 60 ? t.slice(0, 57) + '…' : t || 'New chat';
+}
+
+// Keep the history sent to the model under ~12,000 characters: in a very
+// long conversation the prompt plus history can exceed the model's input
+// limit, and Gemini then answers EVERY later message with a 400 the user
+// sees as a failure. Oldest messages go first; the newest exchange is
+// always kept.
+const MAX_HISTORY_CHARS = 12000;
+function trimHistory(history, maxChars = MAX_HISTORY_CHARS) {
+  const list = Array.isArray(history) ? history : [];
+  let total = list.reduce((n, m) => n + (m.text || '').length, 0);
+  let start = 0;
+  while (start < list.length - 1 && total > maxChars) {
+    total -= (list[start].text || '').length;
+    start++;
+  }
+  return list.slice(start);
 }
 
 // POST /api/chat { conversationId?, message, mode? }
@@ -76,18 +93,16 @@ router.post('/', async (req, res, next) => {
        WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 20`,
       [conversationId]
     );
-    const history = historyRows.rows.reverse()
+    const history = trimHistory(historyRows.rows.reverse()
       .filter((m) => m.role !== 'system')
-      .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content }));
+      .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content })));
 
     // Web search for news / current-event questions.
     let sources = [];
     let searchContext = '';
     if (looksLikeNewsQuery(message)) {
       sources = await searchWeb(message, 5);
-      if (sources.length) {
-        searchContext = '\n\nUse ONLY these web results to answer questions about current events, and cite them by number. If the results do not cover the question, say so instead of guessing.\nWeb results:\n' + formatSourcesForPrompt(sources);
-      }
+      searchContext = buildSearchContext(sources);
     }
 
     const reply = await chatCompletion({
@@ -125,6 +140,13 @@ router.post('/', async (req, res, next) => {
       return res.status(422).json({
         error: 'reply_blocked',
         message: "I couldn't answer that one — please try asking it in a different way.",
+      });
+    }
+    if (err.code === 'GEMINI_BAD_REQUEST') {
+      // The request itself was rejected (e.g. too long) — not overload.
+      return res.status(400).json({
+        error: 'bad_request',
+        message: "That message couldn't be processed — please try a shorter or different message.",
       });
     }
     if (err.code === 'GEMINI_ERROR') {
@@ -187,9 +209,9 @@ router.post('/stream', async (req, res, next) => {
          WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 20`,
         [conversationId]
       );
-      history = historyRows.rows.reverse()
+      history = trimHistory(historyRows.rows.reverse()
         .filter((m) => m.role !== 'system')
-        .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content }));
+        .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', text: m.content })));
     }
 
     // Web search for news / current-event questions.
@@ -197,9 +219,7 @@ router.post('/stream', async (req, res, next) => {
     let searchContext = '';
     if (looksLikeNewsQuery(message)) {
       sources = await searchWeb(message, 5);
-      if (sources.length) {
-        searchContext = '\n\nUse ONLY these web results to answer questions about current events, and cite them by number. If the results do not cover the question, say so instead of guessing.\nWeb results:\n' + formatSourcesForPrompt(sources);
-      }
+      searchContext = buildSearchContext(sources);
     }
 
     // SSE headers — sent immediately so the client can show its typing
@@ -260,7 +280,9 @@ router.post('/stream', async (req, res, next) => {
         ? 'Fulo.AI is not connected yet — the Gemini API key has not been set on this server. Please ask the administrator to add GEMINI_API_KEY (see server/README.md).'
         : err.code === 'GEMINI_BLOCKED'
           ? "I couldn't answer that one — please try asking it in a different way."
-          : err.code === 'GEMINI_ERROR'
+          : err.code === 'GEMINI_BAD_REQUEST'
+            ? "That message couldn't be processed — please try a shorter or different message."
+            : err.code === 'GEMINI_ERROR'
             ? "Fulo.AI is busy right now — the AI model is overloaded. Please try again in a moment."
             : 'Something went wrong on the server. Please try again.';
       sendEvent('error', { message: msg });
@@ -271,6 +293,12 @@ router.post('/stream', async (req, res, next) => {
       return res.status(422).json({
         error: 'reply_blocked',
         message: "I couldn't answer that one — please try asking it in a different way.",
+      });
+    }
+    if (err.code === 'GEMINI_BAD_REQUEST') {
+      return res.status(400).json({
+        error: 'bad_request',
+        message: "That message couldn't be processed — please try a shorter or different message.",
       });
     }
     if (err.code === 'GEMINI_NOT_CONFIGURED') {
@@ -290,3 +318,4 @@ router.post('/stream', async (req, res, next) => {
 });
 
 module.exports = router;
+module.exports.trimHistory = trimHistory;

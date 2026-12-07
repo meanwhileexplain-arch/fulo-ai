@@ -57,6 +57,34 @@ function blockedError(data) {
   return null;
 }
 
+// Classify a non-2xx Gemini HTTP failure into an error the routes can act
+// on. Two cases used to be misreported as "the AI model is overloaded":
+//   - 400/403 with an API-key or permission message means the key is bad —
+//     retrying and falling back to other models can never fix it.
+//   - Any other 400 means THIS request was rejected (e.g. the prompt plus
+//     history exceeds the model's input limit) — the other models would
+//     reject the identical request too, so falling back only burns time.
+// Everything else (429 overload, 500/502/503) stays GEMINI_ERROR.
+function classifyGeminiHttpError(status, message) {
+  const msg = String(message || '');
+  if ((status === 400 || status === 403) && /api[_ ]?key|API_KEY_INVALID|permission|PERMISSION_DENIED/i.test(msg)) {
+    const err = new Error('Gemini API key is invalid or lacks permission.');
+    err.code = 'GEMINI_NOT_CONFIGURED';
+    err.status = 503;
+    return err;
+  }
+  if (status === 400) {
+    const err = new Error('Gemini rejected this request.');
+    err.code = 'GEMINI_BAD_REQUEST';
+    err.status = 400;
+    return err;
+  }
+  const err = new Error(msg || `Gemini request failed (${status}).`);
+  err.status = status === 429 ? 429 : 502;
+  err.code = 'GEMINI_ERROR';
+  return err;
+}
+
 async function callGemini(model, body) {
   if (!config.geminiConfigured) throw notConfigured();
   const url = `${API_BASE}/models/${model}:generateContent?key=${encodeURIComponent(config.gemini.apiKey)}`;
@@ -74,17 +102,17 @@ async function callGemini(model, body) {
       if (res.ok) return data;
       // 429/503 = the model is overloaded: do NOT retry the same model.
       // 500/502 = a transient server error: one retry is worth it.
+      // 400 (bad request / bad key) is never retryable and never worth
+      // falling back on — the other models would reject the same request.
       const retryable = res.status >= 500 && res.status !== 503;
-      const err = new Error(data?.error?.message || `Gemini request failed (${res.status}).`);
-      err.status = res.status === 429 ? 429 : 502;
-      err.code = 'GEMINI_ERROR';
+      const err = classifyGeminiHttpError(res.status, data?.error?.message);
       console.error(`[gemini] ${model} attempt ${attempt} failed after ${Date.now() - started}ms: HTTP ${res.status}`);
-      if (!retryable || attempt === 2) throw err;
+      if (err.code === 'GEMINI_BAD_REQUEST' || err.code === 'GEMINI_NOT_CONFIGURED' || !retryable || attempt === 2) throw err;
       lastErr = err;
     } catch (err) {
-      // A GEMINI_ERROR thrown above already had its retry decided in the
-      // try block — never retry it again here.
-      if (err && err.code === 'GEMINI_ERROR') throw err;
+      // An error already classified above already had its retry decided in
+      // the try block — never retry it again here.
+      if (err && typeof err.code === 'string' && err.code.startsWith('GEMINI_')) throw err;
       // Network error or timeout (AbortError): retry once.
       const isTimeout = err && (err.name === 'AbortError' || err.name === 'TimeoutError');
       console.error(`[gemini] ${model} attempt ${attempt} ${isTimeout ? 'timed out' : 'failed'} after ${Date.now() - started}ms: ${err && err.message ? err.message : err}`);
@@ -151,7 +179,7 @@ async function chatCompletion({ prompt, systemInstruction, history = [], model }
       if (m !== useModel) console.log(`[gemini] chat answered via fallback model ${m} (primary ${useModel} failed)`);
       return text;
     } catch (err) {
-      if (err.code === 'GEMINI_NOT_CONFIGURED') throw err;
+      if (err.code === 'GEMINI_NOT_CONFIGURED' || err.code === 'GEMINI_BAD_REQUEST') throw err;
       lastErr = err;
       console.error(`[gemini] chat model ${m} failed: ${err.code || ''} ${err.message}`);
     }
@@ -186,7 +214,7 @@ async function streamChatCompletion({ prompt, systemInstruction, history = [], m
       if (m !== useModel) console.log(`[gemini] stream answered via fallback model ${m} (primary ${useModel} failed)`);
       return text;
     } catch (err) {
-      if (err.code === 'GEMINI_NOT_CONFIGURED') throw err;
+      if (err.code === 'GEMINI_NOT_CONFIGURED' || err.code === 'GEMINI_BAD_REQUEST') throw err;
       // A stream that already produced tokens belongs to that model — never
       // restart it on another model.
       if (err.streamed) throw err;
@@ -238,9 +266,7 @@ async function streamGemini(model, body, onToken, externalSignal) {
   if (!res.ok) {
     clearTimeout(timer);
     const data = await res.json().catch(() => ({}));
-    const err = new Error(data?.error?.message || `Gemini request failed (${res.status}).`);
-    err.status = res.status === 429 ? 429 : 502;
-    err.code = 'GEMINI_ERROR';
+    const err = classifyGeminiHttpError(res.status, data?.error?.message);
     console.error(`[gemini] stream ${model} failed: HTTP ${res.status}`);
     throw err;
   }
@@ -266,9 +292,7 @@ async function streamGemini(model, body, onToken, externalSignal) {
         let data;
         try { data = JSON.parse(payload); } catch { continue; }
         if (data.error) {
-          const err = new Error(data.error.message || 'Gemini stream error.');
-          err.status = data.error.code === 429 ? 429 : 502;
-          err.code = 'GEMINI_ERROR';
+          const err = classifyGeminiHttpError(typeof data.error.code === 'number' ? data.error.code : 502, data.error.message);
           err.streamed = streamed;
           throw err;
         }
@@ -352,4 +376,4 @@ async function editImage({ imageBuffer, mimeType, instruction }) {
   return img;
 }
 
-module.exports = { chatCompletion, streamChatCompletion, generateImage, editImage, notConfigured, SAFETY_SETTINGS, blockedError, extractText };
+module.exports = { chatCompletion, streamChatCompletion, generateImage, editImage, notConfigured, SAFETY_SETTINGS, blockedError, extractText, classifyGeminiHttpError };

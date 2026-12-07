@@ -40,12 +40,12 @@ export async function wakeUp({ tries = 8, delayMs = 5000 } = {}) {
   return false
 }
 
-async function req(path, { method = 'GET', body, auth = true } = {}) {
+async function req(path, { method = 'GET', body, auth = true, timeoutMs } = {}) {
   const headers = { 'Content-Type': 'application/json' }
   if (auth && getToken()) headers.Authorization = `Bearer ${getToken()}`
   const res = await fetchWithTimeout(`${API_BASE}/api${path}`, {
     method, headers, body: body ? JSON.stringify(body) : undefined,
-  })
+  }, timeoutMs || 120000)
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     const err = new Error(data.message || data.error || `Request failed (${res.status})`)
@@ -89,13 +89,18 @@ async function streamChat(body, { onToken, onMeta, onWake } = {}) {
   if (getToken()) headers.Authorization = `Bearer ${getToken()}`
   let lastErr = null
   for (let attempt = 1; attempt <= 2; attempt++) {
-    // Inactivity timeout: 120s for the first token (covers a cold server),
-    // then 60s between tokens — the stream stays alive as long as words
-    // keep flowing.
+    let gotToken = false
+    // Inactivity timeout: 120s for the first token (covers a cold server
+    // AND the server's own 120s first-token budget), then 60s between
+    // tokens — the stream stays alive as long as words keep flowing.
+    // The 120s-before-first-token matters: the old code reset the timer
+    // to 60s as soon as the `meta` event arrived, so a model that took
+    // 61–120s for its first word was aborted by the client even though
+    // the server was still working on the reply.
     const ctrl = new AbortController()
     let timeoutMs = 120000
     let timer = setTimeout(() => ctrl.abort(), timeoutMs)
-    const bump = () => { clearTimeout(timer); timeoutMs = 60000; timer = setTimeout(() => ctrl.abort(), timeoutMs) }
+    const bump = () => { clearTimeout(timer); timeoutMs = gotToken ? 60000 : 120000; timer = setTimeout(() => ctrl.abort(), timeoutMs) }
     try {
       const res = await fetch(`${API_BASE}/api/chat/stream`, {
         method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal,
@@ -110,7 +115,6 @@ async function streamChat(body, { onToken, onMeta, onWake } = {}) {
       const decoder = new TextDecoder()
       let buf = ''
       let full = ''
-      let gotToken = false
       let sources = []
       try {
         for (;;) {
@@ -192,8 +196,8 @@ export const api = {
     const body = { message }
     if (opts.mode) body.mode = opts.mode
     if (opts.conversationId) body.conversationId = opts.conversationId
-    if (opts.temporary) return reqWake('/conversations/new/temp', { method: 'POST', body, auth: true }, onWake)
-    return reqWake('/chat', { method: 'POST', body, auth: true }, onWake)
+    if (opts.temporary) return reqWake('/conversations/new/temp', { method: 'POST', body, auth: true, timeoutMs: 300000 }, onWake)
+    return reqWake('/chat', { method: 'POST', body, auth: true, timeoutMs: 300000 }, onWake)
   },
   // Streaming chat — the default send path. Tokens render live as they
   // arrive; the non-stream sendMessage above stays as the fallback.
