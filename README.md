@@ -4,7 +4,7 @@
 
 Chat about anything, search the web with sources, generate images in 25 styles, edit a photo keeping the same face, use full-screen voice mode, run deep research, and save chats in projects with scheduled tasks. It is **free for users, with no paid plans and no usage cap** — sign up with email and OTP, and your chats stay private to your account.
 
-**Live:** https://fulo-ai.onrender.com — **Built by Sahil Khan — Instagram [@is4hiil](https://www.instagram.com/is4hiil)**
+**Live:** https://fulo-ai.onrender.com — **Developed by Sahil Khan from Hojai, Assam — Instagram [@is4hiil](https://www.instagram.com/is4hiil)**
 
 ---
 
